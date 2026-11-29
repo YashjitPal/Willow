@@ -331,6 +331,12 @@ describe("CursorAdapterV2", () => {
         },
       });
       yield* runtime.events.pipe(
+        Stream.filter(
+          (event) => event.type === "turn_item.updated" && event.turnItem.type === "compaction",
+        ),
+        Stream.runHead,
+      );
+      yield* runtime.events.pipe(
         Stream.filter((event) => event.type === "turn.terminal"),
         Stream.runHead,
       );

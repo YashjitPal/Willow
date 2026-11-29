@@ -2,7 +2,8 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '@nanostores/react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { deleteTask, listTasks, taskHistoryVersion, taskRun, updateTask } from '@willow/tasks/tasks-store';
 import { 
   Home, 
   Search, 
@@ -79,6 +80,7 @@ import {
 import { chatTurnsVersion } from '@willow/chat/chat-turn-store';
 import { ChatStatusFilterButton } from './ChatStatusFilter';
 import { SidebarCloseButton, SidebarOpenButton, SidebarSearchButton } from './SidebarHeaderButtons';
+import { SidebarDestinations } from './SidebarDestinations';
 import { NotebooksSection } from '@willow/notebooks/NotebooksSection';
 import { $chatDialogRequest, consumeChatDialogRequest } from '@willow/notebooks/chat-dialog-requests';
 import { MoveChatDialog } from '@willow/notebooks/MoveChatDialog';
@@ -840,7 +842,7 @@ const GeminiSettingsMenu: React.FC<GeminiSettingsMenuProps> = ({ isOpen, isColla
   );
 };
 
-export type ViewType = 'home' | 'search' | 'agents' | 'design' | 'projects' | 'workbench' | 'personal-intelligence' | 'activity' | 'saved-info' | 'memory' | 'import-memory' | 'connected-apps' | 'customize' | 'models-api' | 'labs' | 'gems' | 'notebooks' | 'notebook-create' | 'notebook' | 'usage' | 'gemini-spark' | 'waifu' | 'library' | 'scheduled' | 'download';
+export type ViewType = 'home' | 'search' | 'agents' | 'design' | 'projects' | 'workbench' | 'personal-intelligence' | 'activity' | 'saved-info' | 'memory' | 'import-memory' | 'connected-apps' | 'customize' | 'models-api' | 'labs' | 'gems' | 'notebooks' | 'notebook-create' | 'notebook' | 'usage' | 'gemini-spark' | 'waifu' | 'library' | 'tasks' | 'scheduled' | 'download';
 
 const SparkSidebarItem: React.FC<{
   label: string;
@@ -1157,6 +1159,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   modelConfig,
 }) => {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { user, userProfile, loading: isAuthLoading, workspaceColor } = useAuth();
   const { isLight } = useThemeMode();
   const currentSparkLocation = useStore(sparkLocation);
@@ -1255,8 +1258,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     renameLocalFSChat,
     loadLocalFSChat,
     isInitializingLocalFS,
-    isChatListHydrated
+    isChatListHydrated,
+    getChatTimestamp,
   } = useLocalFS();
+  const historyVersion = useStore(taskHistoryVersion);
+  const taskRows = useMemo(() => new Map(listTasks(chatScopeId).map(task =>
+    [`/tasks/${task.id}`, { id: task.id, title: task.title, pinned: !!task.pinned, updated: task.updated,
+      status: taskRun(chatScopeId, task.id) ? 'in-progress' as const : null }])), [chatScopeId, historyVersion]);
 
   const isChatOngoing = studioExperience === 'chat' && (!!activeChatId || hasActiveChat);
   const savedCatalogModels = useMemo(() => collectSavedModelsInCatalogOrder(modelConfig), [modelConfig]);
@@ -1405,6 +1413,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [pinnedChatsKey]);
 
   const togglePinChat = (chatId: string) => {
+    const task = taskRows.get(chatId);
+    if (task) { updateTask(chatScopeId, task.id, { pinned: !task.pinned }); return; }
     const next = pinnedChats.includes(chatId)
       ? pinnedChats.filter((c) => c !== chatId)
       : [...pinnedChats, chatId];
@@ -1430,13 +1440,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // de-duplicating " (2)" never surfaces. That makes this — not `editingChatId`
   // — the value "unchanged" is measured against, both for the Rename pill's
   // disabled state and for the Enter key.
-  const renameBaseName = editingChatId ? chatDisplayName(editingChatId) : '';
+  const renameBaseName = editingChatId ? taskRows.get(editingChatId)?.title ?? chatDisplayName(editingChatId) : '';
   const isRenameUnchanged = !editValue.trim() || editValue === renameBaseName;
 
   // Delete chat confirmation state
   const [chatToDelete, setChatToDelete] = useState<string | null>(null);
   const [shouldRenderDelete, setShouldRenderDelete] = useState(false);
   const [isDeleteClosing, setIsDeleteClosing] = useState(false);
+
+  useLayoutEffect(() => {
+    setMenuActiveChat(null);
+    setShouldRenderMenu(false);
+    setEditingChatId(null);
+    setShouldRenderRename(false);
+    setChatToDelete(null);
+    setShouldRenderDelete(false);
+  }, [chatScopeId]);
 
   const handleMenuClick = (e: React.MouseEvent, chat: string) => {
     e.stopPropagation();
@@ -1446,7 +1465,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     // (transform-origin flips to `0px <height>px` accordingly). Anchoring the
     // upward case by `bottom` rather than `top - height` avoids guessing the
     // height, which is content-derived.
-    const menuHeight = 196; // 5 rows x 36 + 2 x 8 padding — for the flip test only
+    const menuHeight = 16 + (taskRows.has(chat) ? 3 : 5) * 36;
     const spaceBelow = window.innerHeight - rect.bottom;
     const isAbove = spaceBelow < menuHeight;
 
@@ -1475,7 +1494,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const openRenameDialog = (chat: string) => {
     setEditingChatId(chat);
-    setEditValue(chatDisplayName(chat));
+    setEditValue(taskRows.get(chat)?.title ?? chatDisplayName(chat));
     setShouldRenderRename(true);
     setIsRenameClosing(false);
   };
@@ -1512,6 +1531,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const handleRenameSave = async () => {
+    if (editingChatId && taskRows.has(editingChatId)) {
+      if (editValue.trim()) updateTask(chatScopeId, taskRows.get(editingChatId)!.id, { title: editValue.trim() });
+      return;
+    }
     // Strip filesystem-illegal characters with the same regex every disk-name
     // path uses — the chat id IS the on-disk filename (Chats/<id>.json).
     // Sanitizing HERE keeps the dup-check, pin carry-over and code-chat
@@ -1593,6 +1616,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       // `chatToDelete` is read off this render's closure, so clearing the state
       // behind the 75ms hold cannot affect anything below.
       triggerCloseDelete();
+      const task = taskRows.get(chatToDelete);
+      if (task) {
+        try {
+          await deleteTask(chatScopeId, task.id);
+          if (pathname === chatToDelete) navigate('/tasks', { replace: true });
+        } catch (error) { alert(error instanceof Error ? error.message : String(error)); }
+        return;
+      }
       const success = await deleteLocalFSChat(chatToDelete);
       if (success) {
         unmarkCodeChat(chatScopeId, chatToDelete);
@@ -1705,8 +1736,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
       if (notebookChatIds.has(chat)) continue;
       (pinnedChatSet.has(chat) ? pinned : rest).push(chat);
     }
-    return [...pinned, ...rest];
-  }, [localChats, pinnedChatSet, notebookChatIds]);
+    if (!taskRows.size) return [...pinned, ...rest];
+    // Chat ids are file names. A task URL can safely key a row even when titles match.
+    const timestamp = (key: string) => taskRows.get(key)?.updated ?? getChatTimestamp(key);
+    const merge = (chats: string[], pins: boolean) => {
+      const keys = [...taskRows].filter(([, task]) => task.pinned === pins).map(([key]) => key);
+      return [...(isChatListHydrated && isLocalFolderConnected ? chats : []), ...keys].sort((a, b) => timestamp(b) - timestamp(a));
+    };
+    return [...merge(pinned, true), ...merge(rest, false)];
+  }, [localChats, pinnedChatSet, notebookChatIds, taskRows, getChatTimestamp, isChatListHydrated, isLocalFolderConnected]);
 
   // Each chat's status mark and the section's filter by them (Gemini's All, Ready, Needs attention,
   // In progress: `chat-status.ts`). A mark moves with turns and research runs, so both versions count.
@@ -1716,7 +1754,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const chatStatuses = useMemo(() => {
     const statuses = new Map<string, ChatStatus>();
     for (const chat of sortedChats) {
-      const status = chatStatusOf(chatScopeId, chat);
+      const status = taskRows.has(chat) ? taskRows.get(chat)!.status : chatStatusOf(chatScopeId, chat);
       if (status) statuses.set(chat, status);
     }
     return statuses;
@@ -1748,8 +1786,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // filtered list: a pinned chat that is now in a notebook is not hoisted here, so
   // it must not buy a slot either. Its pin is untouched and comes back with it.
   const visiblePinnedCount = useMemo(
-    () => listedChats.reduce((count, chat) => (pinnedChatSet.has(chat) ? count + 1 : count), 0),
-    [listedChats, pinnedChatSet],
+    () => listedChats.reduce((count, chat) => (pinnedChatSet.has(chat) || taskRows.get(chat)?.pinned ? count + 1 : count), 0),
+    [listedChats, pinnedChatSet, taskRows],
   );
   const effectiveRecentsLimit = recentsLimit + visiblePinnedCount;
   const hasMoreRecents = effectiveRecentsLimit < listedChats.length;
@@ -1766,12 +1804,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     //                    nothing.
     //   activeChatId   — otherwise the open chat loses its active highlight.
     const forced = new Set(
-      [editingChatId, menuActiveChat, activeChatId].filter((id): id is string => !!id)
+      [editingChatId, menuActiveChat, activeChatId, taskRows.has(pathname) ? pathname : null].filter((id): id is string => !!id)
     );
     // filter, not slice+concat: it preserves the context-owned order with no re-sort. A forced
     // row the status filter leaves out stays out: the filter is what the user asked to see.
     return listedChats.filter((chat, index) => index < effectiveRecentsLimit || forced.has(chat));
-  }, [listedChats, effectiveRecentsLimit, hasMoreRecents, editingChatId, menuActiveChat, activeChatId]);
+  }, [listedChats, effectiveRecentsLimit, hasMoreRecents, editingChatId, menuActiveChat, activeChatId, taskRows, pathname]);
 
   const growRecents = useEventCallback(() => {
     if (!hasMoreRecents || growRecentsTimerRef.current !== undefined) return;
@@ -1797,6 +1835,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // over state that changes, so a plain arrow would defeat React.memo on the
   // whole list — which is the entire point of extracting RecentChatRow.
   const handleSelectChat = useEventCallback((chatId: string) => {
+    if (taskRows.has(chatId)) {
+      selectChatSequenceRef.current++;
+      if (isCompactViewport() && !isCollapsed) onToggleCollapse();
+      navigate(chatId);
+      return;
+    }
     onViewChange('home');
     /*
      * A chat that was started in Code reopens in Code.
@@ -1848,12 +1892,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // and every chat open queued behind it. Chats below the fold are scanned when
   // the user scrolls to them.
   const scanCandidates = useMemo(() => {
-    const visible = listedChats.slice(0, effectiveRecentsLimit);
+    const visible = listedChats.slice(0, effectiveRecentsLimit).filter(chat => !taskRows.has(chat));
     if (activeChatId && !visible.includes(activeChatId) && sortedChats.includes(activeChatId)) {
       visible.push(activeChatId);
     }
     return visible;
-  }, [listedChats, sortedChats, effectiveRecentsLimit, activeChatId]);
+  }, [listedChats, sortedChats, effectiveRecentsLimit, activeChatId, taskRows]);
 
   useEffect(() => {
     if (isInitializingLocalFS) return;
@@ -2538,7 +2582,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           onScroll={handleScroll}
           className="h-full overflow-y-auto pt-0 pb-0 gemini-chat-scrollbar"
         >
-          <div className="space-y-0">
+          <SidebarDestinations isCollapsed={isCollapsed}>
             {/* Gemini's Library comes first under its search: Luminous `features`, at /library. */}
             <SidebarItem
               flushRight
@@ -2693,7 +2737,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={() => onViewChange('waifu')}
               />
             )}
-          </div>
+          </SidebarDestinations>
 
           {/*
             * Notebooks sits between Projects and Recents, which is where
@@ -2748,7 +2792,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             * But not `listedChats`: the heading carries the status filter's
             * funnel, so it stays over a filter with no matches, as Gemini's does.
             */}
-          {isChatListHydrated && isLocalFolderConnected && sortedChats.length > 0 && (
+          {((isChatListHydrated && isLocalFolderConnected) || taskRows.size > 0) && sortedChats.length > 0 && (
             <>
               <SectionHeader
                 title={chatStatusFilterLabel(statusFilter)}
@@ -2791,10 +2835,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <RecentChatRow
                           key={chat}
                           chatId={chat}
-                          displayName={isTemp ? 'Untitled' : chatDisplayName(chat)}
+                          displayName={taskRows.get(chat)?.title ?? (isTemp ? 'Untitled' : chatDisplayName(chat))}
                           isCollapsed={isCollapsed}
-                          isActive={currentView === 'home' && studioMode === 'chat' && activeChatId === chat}
-                          isPinned={pinnedChatSet.has(chat)}
+                          isActive={taskRows.has(chat) ? pathname === chat : currentView === 'home' && studioMode === 'chat' && activeChatId === chat}
+                          isPinned={pinnedChatSet.has(chat) || !!taskRows.get(chat)?.pinned}
                           status={chatStatuses.get(chat) ?? null}
                           startedInCode={codeChats[chat] === true}
                           isMenuOpen={menuActiveChat === chat}
@@ -3089,7 +3133,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           onClick={(e) => e.stopPropagation()}
         >
           <div>
-            <button
+            {!taskRows.has(menuActiveChat) && <button
               onClick={(e) => {
                 e.stopPropagation();
                 triggerCloseMenu();
@@ -3099,7 +3143,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <MaterialSymbol name="share_2" family="luminous" size={20} weight={320} roundness={100} opticalSize={20} className="!w-6 shrink-0" />
               <span className={`${GEMINI_MENU_LABEL_CLASS} ${isLight ? '!text-[#1f1f1f]' : ''}`}>Share conversation</span>
-            </button>
+            </button>}
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -3111,7 +3155,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {/* Measured `data-mat-icon-name`: `push_pin` when the chat is
                   unpinned, `unpin` when it is pinned. The label flips with it. */}
               <MaterialSymbol
-                name={pinnedChats.includes(menuActiveChat) ? 'unpin' : 'push_pin'}
+                name={(taskRows.get(menuActiveChat)?.pinned ?? pinnedChatSet.has(menuActiveChat)) ? 'unpin' : 'push_pin'}
                 family="luminous"
                 size={20}
                 weight={320}
@@ -3119,7 +3163,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 opticalSize={20}
                 className="!w-6 shrink-0"
               />
-              <span className={`${GEMINI_MENU_LABEL_CLASS} ${isLight ? '!text-[#1f1f1f]' : ''}`}>{pinnedChats.includes(menuActiveChat) ? 'Unpin' : 'Pin'}</span>
+              <span className={`${GEMINI_MENU_LABEL_CLASS} ${isLight ? '!text-[#1f1f1f]' : ''}`}>{(taskRows.get(menuActiveChat)?.pinned ?? pinnedChatSet.has(menuActiveChat)) ? 'Unpin' : 'Pin'}</span>
             </button>
             <button
               onClick={(e) => {
@@ -3132,7 +3176,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <MaterialSymbol name="edit" family="luminous" size={20} weight={320} roundness={100} opticalSize={20} className="!w-6 shrink-0" />
               <span className={`${GEMINI_MENU_LABEL_CLASS} ${isLight ? '!text-[#1f1f1f]' : ''}`}>Rename</span>
             </button>
-            <button
+            {!taskRows.has(menuActiveChat) && <button
               onClick={(e) => {
                 e.stopPropagation();
                 const chatToFile = menuActiveChat;
@@ -3145,7 +3189,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <MaterialSymbol name="notebook" family="luminous" size={20} weight={320} roundness={100} opticalSize={20} className="!w-6 shrink-0" />
               <span className={`${GEMINI_MENU_LABEL_CLASS} ${isLight ? '!text-[#1f1f1f]' : ''}`}>Add to notebook</span>
-            </button>
+            </button>}
             <button
               onClick={(e) => {
                 e.stopPropagation();

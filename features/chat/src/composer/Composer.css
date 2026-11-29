@@ -2,6 +2,21 @@
   height: auto;
 }
 
+.willow-chat-thread-scroller {
+  padding-bottom: var(--chat-footer-height, 0px);
+  scroll-padding-bottom: calc(var(--chat-footer-height, 0px) + 8px);
+}
+
+.willow-chat-composer-overlay {
+  padding-top: 8px;
+  pointer-events: none;
+  background: linear-gradient(to bottom,
+    transparent 0%,
+    color-mix(in srgb, var(--studio-surface) 75%, transparent) 50%,
+    color-mix(in srgb, var(--studio-surface) 96%, transparent) 75%,
+    var(--studio-surface) 100%);
+}
+
 .willow-dictation-textarea.dictation-hidden {
   display: none;
   opacity: 0;

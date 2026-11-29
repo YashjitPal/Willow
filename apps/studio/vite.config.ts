@@ -481,6 +481,7 @@ export default defineConfig(() => {
         { find: "@willow/figma", replacement: path.resolve(ROOT, "features/figma/src") },
         { find: "@willow/media", replacement: path.resolve(ROOT, "features/media/src") },
         { find: "@willow/spark", replacement: path.resolve(ROOT, "features/spark/src") },
+        { find: "@willow/tasks", replacement: path.resolve(ROOT, "features/tasks/src") },
         { find: "@willow/harness", replacement: path.resolve(ROOT, "features/harness/src") },
         { find: "@willow/chat", replacement: path.resolve(ROOT, "features/chat/src") },
         { find: "@willow/code", replacement: path.resolve(ROOT, "features/code/src") },

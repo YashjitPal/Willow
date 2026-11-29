@@ -3,7 +3,7 @@ import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
 import { DEFAULT_BASE_URLS, isOfficialEndpoint, resolveEndpointTransport, type ProviderId } from "./providers/endpoints";
 import { defaultApiFormatForProvider, nativeToolFormatForProvider, type ProviderApiFormat, type ProviderToolPolicy } from './providers/profiles';
-import { geminiFlashStartsAtLow } from './models/efforts';
+import { geminiFlashStartsAtLow, isGpt62Astra } from './models/efforts';
 import { mergeCitations, namesUrlCitation, namesWebSearch, pickGroundingMetadata, resolveAnthropicCitations, resolveCitations, resolveCompatCitations, type AnthropicCitedBlock, type CompatSearchHarvest, type GroundingCitation, type MessageCitations } from "./grounding";
 import type { CodeExecution } from "./code-execution";
 
@@ -1917,11 +1917,12 @@ const streamChatImpl: any = async (
         6: "max"
     };
     const isCompatProvider = provider === 'moonshot' || provider === 'zhipuai';
-    const reasoningEffort = usesXaiAdapter
+    const requestedEffort = usesXaiAdapter
       ? ((options.reasoningEffort as any) || xaiReasoningEffortMap[options.thinkingLevel ?? 3] || "high")
       : isCompatProvider
         ? ((options.reasoningEffort as any) || compatReasoningEffortMap[options.thinkingLevel ?? 1] || "medium")
         : (options.reasoningEffort || reasoningEffortMap[options.thinkingLevel ?? 1] || "medium");
+    const reasoningEffort = requestedEffort === 'none' && isGpt62Astra(model) ? 'low' : requestedEffort;
     /* GLM takes it on its reasoning model only; every other GLM 400s on the field. */
     const sendsReasoningEffort = usesXaiAdapter
       ? model.startsWith('grok-4')
@@ -2101,6 +2102,8 @@ const streamChatImpl: any = async (
 
     const openaiHarvest: CompatSearchHarvest = { annotations: [], sources: [] };
     let openaiAnswerText = '';
+    let handledToolCall = false;
+    let finishReason: string | undefined;
 
     /* One line saying what this turn is actually asking for. A model reporting
        that it has no search tool is indistinguishable, from the outside, between
@@ -2132,12 +2135,19 @@ const streamChatImpl: any = async (
        */
       const background = model === 'gpt-5.5-pro';
       const responsesInput: any[] = Array.isArray(responseInput) ? [...responseInput] : responseInput;
-      /* Turn-level, unlike `hasEmittedResponseText` inside each round. */
-      let hasEmittedAnyResponseText = false;
-
       for (let round = 0; ; round += 1) {
         const pendingCalls: { id: string; callId: string; name: string; args: string }[] = [];
         let response: any = null;
+        let roundText = '';
+        const emitText = (text: string) => {
+          if (!text) return;
+          const emitted = !roundText && openaiAnswerText ? `\n\n${stripLeadingSpace(text)}` : text;
+          if (!roundText) onPhase?.('responding');
+          roundText += text;
+          openaiAnswerText += emitted;
+          onToken(emitted);
+        };
+        const finishedParts = new Map<string, string>();
 
         if (background) {
           response = await createWithSearchFallback(
@@ -2173,14 +2183,6 @@ const streamChatImpl: any = async (
             throw new Error(`${model} response did not complete: ${message}`);
           }
 
-          const content = response.output_text || "";
-          if (content) {
-            onPhase?.('responding');
-            const emitted = hasEmittedAnyResponseText ? `\n\n${stripLeadingSpace(content)}` : content;
-            hasEmittedAnyResponseText = true;
-            onToken(emitted);
-            openaiAnswerText += emitted;
-          }
         } else {
           const stream = await createWithSearchFallback(
             (searchEnabled) => openai.responses.create({
@@ -2198,29 +2200,15 @@ const streamChatImpl: any = async (
           );
           notifyStart();
 
-          let hasEmittedResponseText = false;
-          /* Every event this loop does not recognise is dropped on the floor, so a
-             stream in an unexpected shape ends the turn with an empty reply and no
-             error anywhere. Recording the types is the only way to tell that apart
-             from a model that genuinely said nothing. */
-          const seenEventTypes = new Set<string>();
           for await (const rawEvent of stream as any) {
             throwIfAborted(signal);
             const event = rawEvent as any;
             const type = String(event?.type ?? '');
-            seenEventTypes.add(type || '(untyped)');
-            if (type === 'response.output_text.delta') {
-              const delta = typeof event.delta === 'string' ? event.delta : '';
-              if (!delta) continue;
-              const separator = !hasEmittedResponseText && hasEmittedAnyResponseText ? '\n\n' : '';
-              if (!hasEmittedResponseText) {
-                hasEmittedResponseText = true;
-                onPhase?.('responding');
-              }
-              hasEmittedAnyResponseText = true;
-              const emitted = separator ? separator + stripLeadingSpace(delta) : delta;
-              onToken(emitted);
-              openaiAnswerText += emitted;
+            if (type === 'response.output_text.delta' || type === 'response.refusal.delta') {
+              if (typeof event.delta === 'string') emitText(event.delta);
+            } else if (type === 'response.output_text.done' || type === 'response.refusal.done') {
+              const text = event.text ?? event.refusal;
+              if (typeof text === 'string') finishedParts.set(`${event.output_index}:${event.content_index}`, text);
             } else if (type === 'response.reasoning_summary_text.delta' || type === 'response.reasoning_text.delta') {
               /* The only reasoning this API exposes is its summary; a model that
                  emits none simply never sends these. */
@@ -2240,19 +2228,16 @@ const streamChatImpl: any = async (
               });
             } else if (type === 'response.completed' || type === 'response.incomplete') {
               response = event.response;
+              finishReason = response?.incomplete_details?.reason ?? type;
+            } else if (type === 'response.failed') {
+              throw new Error(String(event.response?.error?.message || 'The response stream failed.'));
             } else if (type === 'error') {
               throw new Error(String(event.message || event.error?.message || 'The response stream failed.'));
             }
           }
-
-          if (!hasEmittedResponseText && !pendingCalls.length) {
-            console.warn(
-              '[AI] Responses stream produced no answer text and no tool call. Event types seen: %s',
-              [...seenEventTypes].join(', ') || '(the stream was empty)',
-            );
-          }
         }
 
+        let finalText = '';
         if (response) {
           reportUsage(response.usage);
           // On the Responses API the citations hang off each `output_text` part
@@ -2261,11 +2246,12 @@ const streamChatImpl: any = async (
           // that a search happened, not what it found.
           for (const item of Array.isArray(response.output) ? response.output : []) {
             for (const part of Array.isArray(item?.content) ? item.content : []) {
+              if (part?.type === 'output_text' && typeof part.text === 'string') finalText += part.text;
+              if (part?.type === 'refusal' && typeof part.refusal === 'string') finalText += part.refusal;
               if (Array.isArray(part?.annotations)) openaiHarvest.annotations.push(...part.annotations);
             }
-            /* The polled path never saw `output_item.done`, so its calls are read
-               off the finished response instead. */
-            if (background && item?.type === 'function_call') {
+            if (item?.type === 'function_call' && response.status === 'completed'
+                && !pendingCalls.some(call => call.callId === item.call_id)) {
               pendingCalls.push({
                 id: String(item.id ?? ''),
                 callId: String(item.call_id ?? ''),
@@ -2276,6 +2262,12 @@ const streamChatImpl: any = async (
           }
         }
 
+        // Some endpoints deliver the answer (or its last tokens) only in a final snapshot.
+        const completeText = finalText || response?.output_text || [...finishedParts.values()].join('');
+        if (completeText.startsWith(roundText)) emitText(completeText.slice(roundText.length));
+        else if (!roundText.trim()) emitText(completeText);
+
+        if (pendingCalls.length && onToolCall) handledToolCall = true;
         if (!pendingCalls.length || !onToolCall || round >= maxToolIterations - 1) {
           if (pendingCalls.length && onToolCall) {
             for (const call of pendingCalls) {
@@ -2412,7 +2404,9 @@ const streamChatImpl: any = async (
           throwIfAborted(signal);
           harvestCompatSearchChunk(chunk, openaiHarvest);
           reportUsage(chunk?.usage);
-          const delta = chunk.choices?.[0]?.delta;
+          const choice = chunk.choices?.[0];
+          if (choice?.finish_reason) finishReason = choice.finish_reason;
+          const delta = choice?.delta;
           if (!delta) continue;
 
           const reasoningContent = delta.reasoning_content;
@@ -2438,7 +2432,7 @@ const streamChatImpl: any = async (
             }
           }
 
-          const content = delta.content || "";
+          const content = delta.content || delta.refusal || '';
           if (content) {
             /* A round that speaks after an earlier round already spoke starts a new
                paragraph. Models that narrate before calling a tool ("I'll look that
@@ -2469,6 +2463,7 @@ const streamChatImpl: any = async (
           .map(([, call]) => call)
           .filter((call) => call.name);
 
+        if (pendingCalls.length && onToolCall) handledToolCall = true;
         if (!pendingCalls.length || !onToolCall || round >= maxToolIterations - 1) {
           if (pendingCalls.length && onToolCall) {
             for (const call of pendingCalls) {
@@ -2504,6 +2499,9 @@ const streamChatImpl: any = async (
       }
     }
 
+    if (!openaiAnswerText.trim() && !handledToolCall) {
+      throw new Error(`${model} returned no answer text${finishReason ? ` (${finishReason})` : ''}.`);
+    }
     if (openaiHarvest.annotations.length || openaiHarvest.sources.length) {
       const resolved = resolveCompatCitations(openaiHarvest, openaiAnswerText);
       if (resolved.sources.length) onCitations?.(resolved);

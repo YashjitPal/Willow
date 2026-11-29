@@ -1,0 +1,20 @@
+.willow-linear-progress.willow-top-loading-bar {
+  position: fixed;
+  z-index: 3000;
+  top: var(--willow-frame-top, 0px);
+  right: calc(var(--willow-frame-right, 0px) + var(--willow-frame-radius, 0px));
+  pointer-events: none;
+  background: #444746;
+  transition: left 280ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+:is(.light-theme, [data-theme="light"]) .willow-top-loading-bar {
+  --willow-light-loadbar: var(--sync-0b57d0, #0b57d0);
+  background: #e1e3e1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .willow-linear-progress.willow-top-loading-bar {
+    transition: none;
+  }
+}

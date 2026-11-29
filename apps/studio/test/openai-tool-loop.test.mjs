@@ -192,6 +192,24 @@ const runTurn = async (bodies, options = {}) => {
 
 /* ------------------------------------------------- Chat Completions: the tools */
 
+it('sends Low for a saved Astra None on both OpenAI APIs and preserves supported efforts', async () => {
+  for (const [apiFormat, frame] of [
+    ['openai-chat-completions', CHAT_ANSWER_ROUND],
+    ['openai-responses', RESPONSES_ANSWER_ROUND],
+  ]) {
+    for (const [model, thinkingLevel, reasoningEffort, expected] of [
+      ['gpt-6.2-astra', 0, undefined, 'low'],
+      ['gpt-6.2-astra', 3, 'none', 'low'],
+      ['gpt-6.2-astra', 3, undefined, 'high'],
+      ['gpt-6.2-sol', 0, undefined, 'none'],
+    ]) {
+      const { requests } = await runTurn([frame], { model, thinkingLevel, reasoningEffort, apiFormat });
+      const { body } = requests[0];
+      assert.equal(apiFormat === 'openai-responses' ? body.reasoning.effort : body.reasoning_effort, expected);
+    }
+  }
+});
+
 it('declares the tools in Chat Completions\' nested function shape', async () => {
   const { requests } = await runTurn([CHAT_TOOL_ROUND, CHAT_ANSWER_ROUND]);
   const tool = (requests[0].body.tools || []).find((entry) => entry.function?.name === 'update_canvas');
@@ -579,6 +597,98 @@ it('streams the Responses API instead of arriving all at once', async () => {
   );
   assert.deepEqual(tokens, [' Done', ' — it flaps faster now.'], 'one call per delta');
   assert.equal(script.requests[0].body.stream, true);
+});
+
+const finalAnswer = (text) => ({
+  type: 'response.completed',
+  response: { status: 'completed', output: [
+    { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] },
+  ] },
+});
+
+it('recovers final answer text exactly once with missing, partial or complete deltas', async () => {
+  for (const prefix of ['', 'Hello', 'Hello there']) {
+    const { text } = await runTurn([responsesSse([
+      { type: 'response.output_text.delta', delta: prefix },
+      { type: 'response.output_text.done', text: 'Hello there' },
+      finalAnswer('Hello there'),
+    ])], { apiFormat: 'openai-responses' });
+    assert.equal(text, 'Hello there');
+  }
+});
+
+it('reports failed, incomplete and empty GPT replies with their upstream reason', async () => {
+  for (const [type, response, reason] of [
+    ['response.failed', { error: { message: 'Generation failed upstream' } }, /Generation failed upstream/],
+    ['response.incomplete', { incomplete_details: { reason: 'max_output_tokens' } }, /max_output_tokens/],
+    ['response.completed', { output: [] }, /no answer text/],
+  ]) {
+    await assert.rejects(runTurn([responsesSse([{ type, response }])], { apiFormat: 'openai-responses' }), reason);
+  }
+  const limited = chatSse([{ choices: [{ delta: { content: ' ' }, finish_reason: 'length' }] }]);
+  await assert.rejects(runTurn([limited], { apiFormat: 'openai-chat-completions' }), /no answer text.*length/);
+});
+
+const runChatRecord = async (bodies, deps = {}) => {
+  const chat = (name) => importTs(path.join(repoRoot, 'features/chat/src', name));
+  const { runChatTurn } = await chat('chat-turn-runner.ts');
+  const { registerChatTurn } = await chat('chat-turn-store.ts');
+  const turnId = crypto.randomUUID();
+  const states = [];
+  const record = {
+    turnId, assistantId: turnId, chatId: turnId, scopeId: 'test', isIncognito: true,
+    content: '', thinkingText: '', historyBefore: [], isThinking: true, phase: 'thinking',
+    thinkStartedAt: Date.now(), thinkSeconds: 0, abort: new AbortController(), status: 'running',
+    listener: {
+      onText: (text) => states.push([text, record.isThinking, record.phase]),
+      onPhase() {}, onThinking() {}, onSettled() {},
+    },
+  };
+  registerChatTurn(record);
+  script = { requests: [], round: 0, bodies };
+  await runChatTurn(record, {
+    options: { provider: 'openai', model: 'gpt-5.2', apiKey: 'sk-test-key', apiFormat: 'openai-responses' },
+    history: [{ role: 'user', content: 'Hello' }], personalTools: [], currentScopeId: () => 'test',
+    ...deps,
+  });
+  return { states, record };
+};
+
+it('keeps a chat turn thinking through whitespace and restores it on retry', async () => {
+  const { states, record } = await runChatRecord([
+    responsesSse([
+      { type: 'response.output_text.delta', delta: '\n' },
+      { type: 'response.output_text.delta', delta: 'Partial' },
+      { type: 'response.failed', response: { error: { message: 'Try again' } } },
+    ]),
+    responsesSse([finalAnswer('Recovered')]),
+  ]);
+  assert.deepEqual(states, [
+    ['\n', true, 'thinking'], ['\nPartial', false, 'responding'],
+    ['', true, 'thinking'], ['Recovered', false, 'responding'],
+  ]);
+  assert.equal(record.finalContent, 'Recovered');
+  assert.equal(script.requests.length, 2);
+});
+
+it('reports a textless tool follow-up without replaying the tool', async () => {
+  const queries = [];
+  const { record } = await runChatRecord([
+    responsesSse([{
+      type: 'response.output_item.done',
+      item: { type: 'function_call', call_id: 'search-1', name: 'web_search', arguments: '{"query":"weather"}' },
+    }]),
+    responsesSse([finalAnswer('')]),
+  ], {
+    runWebSearch: async (query) => {
+      queries.push(query);
+      return { text: 'Sunny', sources: [] };
+    },
+  });
+  assert.deepEqual(queries, ['weather']);
+  assert.equal(record.isError, true);
+  assert.ok(record.finalContent.trim());
+  assert.equal(script.requests.length, 2);
 });
 
 it('does the Responses tool handshake on call_id', async () => {

@@ -47,7 +47,7 @@ import * as ServerConfig from "../../config.ts";
 import { mcpToolPresentation } from "../../provider/McpToolPresentation.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import { CursorTransportFailure } from "../../provider/acp/CursorTransportFailure.ts";
-import { cursorSdkModelSelection } from "../../provider/cursorSdkModel.ts";
+import { cursorModelContextWindow, cursorSdkModelSelection } from "../../provider/cursorSdkModel.ts";
 import {
   discoverCursorSkills,
   hasCursorSkillMention,
@@ -2289,11 +2289,48 @@ export function makeCursorAdapterV2(
                       text: result.result,
                     });
                   }
-                  if (context !== null) {
-                    const transportFailure = context.assistantReply.failure;
-                    const status =
-                      transportFailure === undefined ? terminalStatus(context, result) : "failed";
-                    yield* finalizeTurn({
+          if (context !== null) {
+            const transportFailure = context.assistantReply.failure;
+            const status =
+              transportFailure === undefined ? terminalStatus(context, result) : "failed";
+            if (
+              status === "completed" &&
+              context.input.message.text.trim() === "/compress" &&
+              context.input.message.attachments.length === 0
+            ) {
+              const completedAt = yield* DateTime.now;
+              const nativeItemId = `${sdkRun.runId}:compaction`;
+              yield* emitProviderEvent({
+                type: "turn_item.updated",
+                driver: CursorAgentSdk.CURSOR_PROVIDER,
+                turnItem: {
+                  id: idAllocator.derive.turnItemFromProviderItem({
+                    driver: CursorAgentSdk.CURSOR_PROVIDER,
+                    nativeItemId,
+                  }),
+                  threadId: context.input.threadId,
+                  runId: context.input.runId,
+                  nodeId: context.input.rootNodeId,
+                  providerThreadId: context.input.providerThread.id,
+                  providerTurnId: context.providerTurnId,
+                  nativeItemRef: {
+                    driver: CursorAgentSdk.CURSOR_PROVIDER,
+                    nativeId: nativeItemId,
+                    strength: "weak",
+                  },
+                  parentItemId: null,
+                  ordinal: yield* resolveItemOrdinal(context, nativeItemId),
+                  type: "compaction",
+                  driver: CursorAgentSdk.CURSOR_PROVIDER,
+                  status: "completed",
+                  title: "Context compacted",
+                  startedAt: context.startedAt,
+                  completedAt,
+                  updatedAt: completedAt,
+                },
+              });
+            }
+            yield* finalizeTurn({
                       context,
                       status,
                       ...(status === "failed"
@@ -2373,6 +2410,10 @@ export function makeCursorAdapterV2(
           driver: CursorAgentSdk.CURSOR_PROVIDER,
           providerSessionId: input.providerSessionId,
           providerSession: session,
+          getModelContextWindow: (selection) =>
+            selection.instanceId === adapterOptions.instanceId
+              ? cursorModelContextWindow(selection)
+              : undefined,
           events: Stream.fromEffectRepeat(Queue.take(events)),
           ensureThread: Effect.fn("CursorAdapterV2.ensureThread")(
             function* (threadInput: ProviderAdapter.ProviderAdapterV2EnsureThreadInput) {

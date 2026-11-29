@@ -1,0 +1,140 @@
+@font-face {
+  font-family: "Tasks Luminous Symbols";
+  font-style: normal;
+  font-weight: 320;
+  font-display: block;
+  src: url("https://fonts.gstatic.com/l/font?kit=daa9SSYgOGmYaRLpq55MPuzv2kUKwTXcoFHm2zCWlB3F1X4GbR--VkFDUwLRfs4LkFAKarpXfoevvvbPTwgZT1xe38UcsUwzA__82KuEq9mQotK2PvEf0b6zrJsWPlPVXr0jUOA&skey=bef131c18897d264&v=v67") format("woff2");
+}
+
+.tasks-example-icon .luminous-symbols,
+.tasks-home .chat-start-controls .luminous-symbols,
+.tasks-complete .luminous-symbols {
+  font-family: "Tasks Luminous Symbols", "Luminous Symbols", sans-serif;
+}
+
+.tasks-intro, .tasks-workspace {
+  --tasks-ink: #e6e6e6;
+  --tasks-button: #1f1f1f;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  color: var(--tasks-ink);
+  font-family: "Google Sans Flex", "Google Sans", sans-serif;
+}
+.light-theme :is(.tasks-intro, .tasks-workspace) {
+  --tasks-ink: #1f1f1f;
+  --tasks-button: #f0f0f0;
+}
+.tasks-intro, .tasks-intro-content, .tasks-intro header, .tasks-intro ul, .tasks-intro-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.tasks-intro {
+  justify-content: safe center;
+  gap: 40px;
+  padding: 166px 24px 90px;
+  font-size: 17px;
+  line-height: 24px;
+  font-variation-settings: "wdth" 92, "wght" 400;
+}
+.tasks-intro-content { width: min(100%, 400px); gap: 40px; }
+.tasks-intro header { gap: 12px; text-align: center; }
+.tasks-intro img { width: 282px; max-width: 100%; height: auto; }
+.tasks-intro h1 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 28px;
+  font-variation-settings: "ROND" 20, "wdth" 100, "wght" 380;
+}
+.tasks-intro header p { max-width: 264px; }
+.tasks-intro p { margin: 0; }
+.tasks-intro ul { width: 100%; gap: 20px; padding: 0; margin: 0; list-style: none; }
+.tasks-intro li { width: 100%; display: flex; align-items: center; gap: 20px; }
+.tasks-example-icon { flex: 0 0 36px; height: 36px; display: grid; place-items: center; }
+.tasks-intro-actions { flex-direction: row; gap: 12px; }
+.tasks-intro-actions button { height: 48px; border-radius: 24px; padding: 0 16px; font-size: 15px; line-height: 20px; cursor: pointer; }
+.tasks-intro-actions button:first-child { background: var(--tasks-button); }
+.tasks-intro-actions button:hover { box-shadow: inset 0 0 0 50px color-mix(in srgb, currentColor 8%, transparent); }
+.tasks-workspace {
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  align-items: center;
+  gap: 20px;
+  padding: 24px;
+}
+.tasks-workspace > * { width: min(100%, 708px); }
+.tasks-workspace:has(.tasks-home) { padding: 0 16px; }
+/* Gemini paints Chat and Task through the same two-part glow mask. Only the
+   colors of the first layer change when the Task pill is selected. */
+@property --tasks-glow-base {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #3d2898;
+}
+@property --tasks-glow-mid {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #5259fd;
+}
+.tasks-workspace.tasks-landing {
+  position: relative;
+  isolation: isolate;
+}
+.willow-composer-mode-glow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: none;
+  overflow: clip;
+  pointer-events: none;
+  --tasks-glow-base: var(--tasks-chat-start);
+  --tasks-glow-mid: var(--tasks-chat-start);
+  --tasks-gradient: radial-gradient(ellipse 42% 100% at 66% 81%, var(--tasks-glow-base) 0, var(--tasks-glow-mid) 50%, var(--tasks-glow-base) 100%);
+}
+main:has(.tasks-landing, .chat-start-hero [data-from-task="true"]) > .willow-composer-mode-glow { display: block; }
+.willow-composer-mode-glow[data-mode="task"] {
+  --tasks-glow-base: var(--tasks-base);
+  --tasks-glow-mid: var(--tasks-mid);
+}
+.willow-composer-mode-glow.willow-gemini-home-glow::before,
+.willow-composer-mode-glow.willow-gemini-home-glow > .willow-home-glow-layer::before {
+  background-image: var(--tasks-gradient);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .willow-composer-mode-glow {
+    transition: --tasks-glow-base 500ms cubic-bezier(.2, 0, 0, 1), --tasks-glow-mid 500ms cubic-bezier(.2, 0, 0, 1);
+  }
+  @starting-style {
+    .willow-composer-mode-glow[data-grow="false"][data-mode="task"] {
+      --tasks-glow-base: var(--tasks-chat-start);
+      --tasks-glow-mid: var(--tasks-chat-start);
+    }
+  }
+  .willow-composer-mode-glow[data-grow="false"]::before,
+  .willow-composer-mode-glow[data-grow="false"]::after,
+  .willow-composer-mode-glow[data-grow="false"] > .willow-home-glow-layer::before,
+  .willow-composer-mode-glow[data-grow="false"] > .willow-home-glow-layer::after { animation: none; }
+}
+.tasks-home { position: relative; height: 100%; width: min(100%, 660px); }
+.tasks-home-input { position: absolute; top: 50%; transform: translateY(-50%); width: 100%; }
+.tasks-home-greeting { position: absolute; bottom: calc(50% + 72px); width: 100%; text-align: center; }
+.tasks-home-greeting h1 { font-size: 36px; line-height: 44px; font-variation-settings: "ROND" 100, "wdth" 100, "wght" 320; }
+.tasks-file { padding: 8px 12px; border-radius: 8px; overflow-wrap: anywhere; }
+.tasks-file:hover { background: var(--tasks-button); }
+.tasks-attached-file { display: block; font-size: 13px; }
+.tasks-file-preview pre { overflow: auto; }
+@media (max-width: 959.98px) {
+  .tasks-intro { justify-content: flex-start; gap: 8px; padding: 68px 16px 66px; }
+  .tasks-intro-content { flex: 1 0 auto; justify-content: center; padding: 24px 0; }
+  .tasks-intro ul { padding-inline: 24px; }
+  .tasks-intro header p { max-width: 282px; }
+  .tasks-intro-actions { width: min(100%, 400px); flex-direction: column; gap: 8px; }
+  .tasks-intro-actions button { width: 100%; }
+  .tasks-workspace { padding: 16px; }
+  .tasks-home-input { top: auto; bottom: 12px; transform: none; }
+  .tasks-home-greeting { inset: 92px 0 340px; display: grid; align-items: center; }
+  .tasks-home-greeting h1 { font-size: 32px; line-height: 38px; font-variation-settings: "ROND" 100, "wdth" 100, "wght" 360; }
+}

@@ -10,6 +10,7 @@ import {
   type SuggestedTask,
 } from './spark-types';
 import { SparkComposer } from './SparkComposer';
+import { ChatTaskSwitch } from '@willow/chat/ChatStartControls';
 import { sparkComposerPrefill } from './spark-store';
 import { SparkTaskCard } from './SparkTaskCard';
 import { SparkTaskDeleteDialog, SparkTaskRenameDialog } from './SparkTaskDialogs';
@@ -25,6 +26,7 @@ import { sparkComposerFocusRequest } from './spark-projects';
 import './SparkHome.css';
 
 export interface SparkHomeProps {
+  onOpenChat?: () => void;
   className?: string;
   tasks?: readonly SparkTask[];
   workspaceColor?: string;
@@ -79,6 +81,7 @@ const SPARK_STATUS_TONES: Partial<Record<SparkTaskStatus, 'blocked' | 'failed' |
 };
 
 export const SparkHome: React.FC<SparkHomeProps> = ({
+  onOpenChat,
   className = '',
   tasks = [],
   workspaceColor,
@@ -187,6 +190,7 @@ export const SparkHome: React.FC<SparkHomeProps> = ({
             leadingChip={folderChip}
           />
         </div>
+        {onOpenChat && <ChatTaskSwitch mode="task" onSwitch={onOpenChat} />}
 
         {tasks.length > 0 && (
           <section className="spark-recent-section" aria-labelledby={recentHeadingId}>

@@ -964,7 +964,9 @@ export const layer: Layer.Layer<
             .filter(
               (candidate) =>
                 candidate.attachments.length === 0 &&
-                candidate.text.trim().toLowerCase() === "/compact",
+                (candidate.text.trim().toLowerCase() === "/compact" ||
+                  (session.driver === "cursor" &&
+                    candidate.text.trim().toLowerCase() === "/compress")),
             )
             .map((candidate) => candidate.id),
         ),
@@ -1031,34 +1033,44 @@ export const layer: Layer.Layer<
       // Legacy attempts lack native identity; exclude their explicitly recovered
       // history, whose attachments were not replayed into the replacement thread.
       const nativeContextEstimate = Effect.gen(function* () {
-        return sameNativeThread
-          ? (yield* projectionStore.getTurnStartHistory(input.threadId)).reduce((sum, item) => {
-              if (
-                item.runId === run.id ||
-                (item.runId !== null &&
-                  missedRunIds.has(item.runId) &&
-                  !deliveredItemIds.has(item.id)) ||
-                (item.providerThreadId !== providerThread.id && !deliveredItemIds.has(item.id))
-              )
-                return sum;
-              const historical = historicalMessage(item);
-              const nativeAttachments =
-                item.type === "user_message" &&
-                item.providerThreadId === providerThread.id &&
-                item.runId !== null &&
-                (nativeInputRunIds.has(item.runId) ||
-                  (legacyInputRunIds.has(item.runId) &&
-                    !coveredItemIds.has(item.id) &&
-                    !legacyRecoveredRunIds.has(item.runId)))
-                  ? attachmentTokenAllowance(item.attachments)
-                  : 0;
-              return (
-                sum +
-                (historical === null ? 0 : Buffer.byteLength(historical.text)) +
-                nativeAttachments
-              );
-            }, 0)
-          : 0;
+        if (!sameNativeThread) return 0;
+        const totalChars = (yield* projectionStore.getTurnStartHistory(input.threadId)).reduce(
+          (sum, item) => {
+            if (
+              item.runId === run.id ||
+              (item.runId !== null &&
+                missedRunIds.has(item.runId) &&
+                !deliveredItemIds.has(item.id)) ||
+              (item.providerThreadId !== providerThread.id && !deliveredItemIds.has(item.id))
+            )
+              return sum;
+            const historical = historicalMessage(item);
+            const nativeAttachments =
+              item.type === "user_message" &&
+              item.providerThreadId === providerThread.id &&
+              item.runId !== null &&
+              (nativeInputRunIds.has(item.runId) ||
+                (legacyInputRunIds.has(item.runId) &&
+                  !coveredItemIds.has(item.id) &&
+                  !legacyRecoveredRunIds.has(item.runId)))
+                ? attachmentTokenAllowance(item.attachments)
+                : 0;
+            return (
+              sum +
+              (historical === null ? 0 : Buffer.byteLength(historical.text)) +
+              nativeAttachments
+            );
+          },
+          0,
+        );
+        // Providers that auto-compact natively without emitting tokenUsage
+        // (such as Cursor) keep their working context bounded inside the
+        // model's window, so cap the unmeasured fallback estimate.
+        if (session.driver === "cursor") {
+          const effectiveWindow = modelContextWindow ?? 200_000;
+          return Math.min(totalChars, Math.floor(effectiveWindow / 2));
+        }
+        return totalChars;
       });
       const modelContextWindow =
         knownModelWindow ??

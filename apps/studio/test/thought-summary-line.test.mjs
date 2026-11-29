@@ -60,8 +60,7 @@
  *   anthropic         6                  0                     0/6
  *
  * Grok and Claude emit bare prose beginning mid-thought ("The user said: ..."),
- * which is why a heading-less stream must keep the shimmering "Thinking" label
- * instead of showing its first line.
+ * so their thinking row uses the rotating status lines.
  *
  * A Gemini turn shows no generic label at any point — the row is the dots alone
  * until its first heading arrives, then the heading. That is gated on the turn's
@@ -132,7 +131,7 @@ it('ignores bold that appears mid-prose', async () => {
   assert.equal(latestThoughtHeading(stream), 'Real Heading');
 });
 
-it('returns null for a stream with no headings, so the shimmer stays', async () => {
+it('returns null for a stream with no headings', async () => {
   const { latestThoughtHeading } = await importTs(chatSrc('thought-summary.ts'));
 
   // Verbatim openings from the survey — Grok and Claude respectively.
@@ -229,7 +228,7 @@ it('sets the row gap to Gemini\'s 12px only when the summary is showing', () => 
 
 // ── Wiring ───────────────────────────────────────────────────────────────────
 
-it('uses progressive status lines for non-Gemini models once connected', async () => {
+it('cycles the progressive status lines for non-Gemini models', async () => {
   const { NON_GEMINI_THOUGHT_STEPS, getNonGeminiThoughtHeading } = await importTs(chatSrc('ThoughtSummaryLine.tsx'));
   assert.equal(NON_GEMINI_THOUGHT_STEPS[0], 'Thinking about it...');
   assert.equal(NON_GEMINI_THOUGHT_STEPS[1], 'Gathering information...');
@@ -255,13 +254,12 @@ it('uses progressive status lines for non-Gemini models once connected', async (
 it('routes thought headings through Gemini section parser for Gemini and progressive lines for non-Gemini', () => {
   const view = codeOnly(VIEW());
 
-  // Gemini uses its section parser; non-Gemini uses the progressive stepper once connected.
-  assert.match(view, /latestThoughtHeading\(msg\.thinkingText \|\| ''\)/);
-  assert.match(view, /getNonGeminiThoughtHeading\(nonGeminiStep\)/);
   assert.match(
     view,
-    /summaryHeading \? \(\s*<ThoughtSummaryLine[\s\S]{0,300}?heading=\{summaryHeading\}\s*\/>\s*\) : suppressLabel \? null : active \? \(\s*<TextShimmer/,
+    /provider && provider !== 'gemini'\s*\? getNonGeminiThoughtHeading\(nonGeminiStep\)\s*: latestThoughtHeading\(msg\.thinkingText \|\| ''\)/,
   );
+  assert.match(view, /setIsThinking\(record\.isThinking\)/);
+  assert.doesNotMatch(view, /TextShimmer|>Thinking<|isTurnConnected/);
 });
 
 it('renders tool states as animated summary headings without replacing the dots', () => {
@@ -281,7 +279,7 @@ it('renders tool states as animated summary headings without replacing the dots'
     /key=\{statusHeading \? `status:\$\{statusHeading\}` : 'thought-summary'\}/,
     'tool statuses must bypass the thought-heading hold via their own React identity',
   );
-  assert.match(view, /<GeminiThinkingVisualizer \/>\s*\{summaryHeading \? \(/);
+  assert.match(view, /<GeminiThinkingVisualizer \/>\s*\{summaryHeading && \(/);
   assert.doesNotMatch(view, /const phaseSymbol/);
   assert.doesNotMatch(view, /<MaterialSymbol name=\{phaseSymbol\}/);
 });
@@ -296,26 +294,16 @@ it('does not guess image analysis from an attached image', () => {
 it('never shows a generic label on a Gemini turn, before the heading or after', () => {
   const view = codeOnly(VIEW());
 
-  // Read off the turn's own recorded provider.
-  assert.match(
-    view,
-    /const suppressLabel =\s*\(isGemini && thinkingPhase === 'thinking'\)/,
-  );
+  assert.match(view, /const provider = msg\.modelSnapshot\?\.provider;/);
 
   // `modelSnapshot` is stamped onto the assistant placeholder at send time, so
   // it is populated on the row's very first render rather than arriving later.
   assert.match(
     view,
     /const assistantPlaceholder: ChatMsg = \{[\s\S]{0,200}?modelSnapshot: \{\s*provider,/,
-    'the placeholder no longer records its provider — suppressLabel would read undefined',
+    'the placeholder must identify the provider on its first render',
   );
 
-  // Scoped to the thinking phase only: "Searching" and "Running code" are real
-  // distinct states Gemini itself surfaces, not placeholders for silence.
-  assert.ok(
-    /thinkingPhase === 'thinking'/.test(view.match(/const suppressLabel =[\s\S]*?;/)[0]),
-    'suppressLabel would also blank the Searching / Running code labels',
-  );
 });
 
 
@@ -323,7 +311,7 @@ it('holds the row height across the silent window, so the dots do not shift', ()
   const view = codeOnly(VIEW());
   // 24px is Gemini's body-l line-height. Applying it only once a heading exists
   // would let the row grow under the dots the moment one arrives.
-  assert.match(view, /minHeight: summaryHeading \|\| suppressLabel \? 24 : undefined/);
+  assert.match(view, /gap: summaryHeading[^,]*,\s*minHeight: 24,/);
 });
 
 it('swaps the text when the out-wipe ends, not on an independent timer', () => {

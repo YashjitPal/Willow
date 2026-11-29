@@ -19,9 +19,12 @@ import {
 import {
   DEFAULT_CUSTOM_REASONING_EFFORTS,
   MOONSHOT_MODELS,
+  OPENAI_MODELS,
   SPACEXAI_MODELS,
+  buildSavedModel,
   getConfiguredThinkingLabel,
   getModelPricing,
+  getOpenAIModelOption,
   toolPolicyHint,
   type ProviderModelOption,
 } from '../provider-models';
@@ -168,6 +171,8 @@ export const ModelsTab: React.FC<ModelsTabProps> = ({
   }, []);
 
   const providerProfiles = Array.isArray(modelConfig.providerProfiles) ? modelConfig.providerProfiles : [];
+  const openaiModel = getOpenAIModelOption(modelConfig.openai?.model);
+  const openaiModelAdded = modelConfig.openai?.savedModels?.some((m: any) => m.modelId === openaiModel.id);
   const catalogModels = collectSavedModelsInCatalogOrder(modelConfig).map((model) => ({
     ...model,
     provider: model.providerId,
@@ -673,15 +678,8 @@ export const ModelsTab: React.FC<ModelsTabProps> = ({
                             className="w-full bg-transparent border border-white/10 rounded-xl px-4 py-3.5 text-[15px] text-white text-left focus:outline-none focus:border-white/25 cursor-pointer transition-all hover:border-white/20 flex items-center justify-between"
                         >
                             <span className="flex items-center gap-2">
-                                <span>{
-                                    {
-                                        'gpt-6-sol': 'GPT 6 Sol',
-                                        'gpt-6-astra': 'GPT 6 Astra',
-                                        'gpt-6-luna': 'GPT 6 Luna',
-                                        'gpt-image-2': 'GPT Image 2'
-                                    }[modelConfig.openai.model] || 'Select model'
-                                }</span>
-                                <ModelCategoryIcon modelId={modelConfig.openai.model} size={14} className="text-zinc-400" />
+                                <span>{openaiModel.name}</span>
+                                <ModelCategoryIcon modelId={openaiModel.id} size={14} className="text-zinc-400" />
                             </span>
                             <ChevronDown size={16} className={`text-zinc-500 transition-transform duration-200 ${openaiDropdownOpen ? 'rotate-180' : ''}`} />
                         </button>
@@ -693,12 +691,7 @@ export const ModelsTab: React.FC<ModelsTabProps> = ({
                                 <div className="absolute -bottom-px -right-px w-16 h-[1px] pointer-events-none" style={{ background: 'linear-gradient(to left, rgba(255,255,255,0.4), transparent)' }} />
                                 <div className="absolute -bottom-px -right-px w-[1px] h-16 pointer-events-none" style={{ background: 'linear-gradient(to top, rgba(255,255,255,0.4), transparent)' }} />
                                 <div className="max-h-[280px] overflow-y-auto custom-scrollbar">
-                                    {[
-                                        { id: 'gpt-6-sol', name: 'GPT 6 Sol' },
-                                        { id: 'gpt-6-astra', name: 'GPT 6 Astra' },
-                                        { id: 'gpt-6-luna', name: 'GPT 6 Luna' },
-                                        { id: 'gpt-image-2', name: 'GPT Image 2' }
-                                    ].map((model, index, arr) => (
+                                    {OPENAI_MODELS.map((model, index, arr) => (
                                         <button
                                             key={model.id}
                                             onClick={() => {
@@ -707,7 +700,7 @@ export const ModelsTab: React.FC<ModelsTabProps> = ({
                                             }}
                                             className={`
                                                 relative w-full px-4 py-3 text-left text-[14px] transition-all flex items-center justify-between group
-                                                ${modelConfig.openai.model === model.id 
+                                                ${openaiModel.id === model.id
                                                     ? 'bg-white/10 text-white' 
                                                     : 'text-zinc-400 hover:bg-white/5 hover:text-white'
                                                 }
@@ -719,7 +712,7 @@ export const ModelsTab: React.FC<ModelsTabProps> = ({
                                                 <span className="font-medium">{model.name}</span>
                                                 <ModelCategoryIcon modelId={model.id} size={13} className="text-zinc-500 group-hover:text-zinc-300 transition-colors" />
                                             </span>
-                                            {modelConfig.openai.model === model.id && (
+                                            {openaiModel.id === model.id && (
                                                 <Check size={16} className="text-white" />
                                             )}
                                         </button>
@@ -732,38 +725,18 @@ export const ModelsTab: React.FC<ModelsTabProps> = ({
 
                 <button 
                   onClick={() => {
-                    const modelNames: Record<string, string> = {
-                      'gpt-6-sol': 'GPT 6 Sol',
-                      'gpt-6-astra': 'GPT 6 Astra',
-                      'gpt-6-luna': 'GPT 6 Luna',
-                      'gpt-image-2': 'GPT Image 2'
-                    };
-                    const modelName = modelNames[modelConfig.openai.model] || modelConfig.openai.model.split('-').map((word: string) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
-
-                    if (modelConfig.openai.savedModels.some((m: any) => m.modelId === modelConfig.openai.model)) return;
-
-                    setModelConfig((prev: any) => ({
-                      ...prev,
-                      openai: {
-                        ...prev.openai,
-                        savedModels: [
-                          ...prev.openai.savedModels,
-                          {
-                            id: Math.random().toString(36).substr(2, 9),
-                            modelId: prev.openai.model,
-                            name: modelName,
-                            thinkingLevel: 3,
-                            thinkingLabel: 'High'
-                          }
-                        ]
-                      }
-                    }));
+                    const record = buildSavedModel('openai', openaiModel.id);
+                    setModelConfig((prev: any) => {
+                      const savedModels = prev.openai.savedModels;
+                      if (savedModels.some((m: any) => m.modelId === openaiModel.id)) return prev;
+                      return { ...prev, openai: { ...prev.openai, savedModels: [...savedModels, record] } };
+                    });
                   }}
-                  disabled={modelConfig.openai.savedModels.some((m: any) => m.modelId === modelConfig.openai.model)}
+                  disabled={openaiModelAdded}
                   type="button"
                   className="w-full py-3 bg-white text-black font-semibold text-[13px] rounded-xl hover:bg-zinc-100 transition-[transform,background-color] duration-150 ease-out active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed enabled:cursor-pointer"
                 >
-                  {modelConfig.openai.savedModels.some((m: any) => m.modelId === modelConfig.openai.model) ? 'Already Added' : 'Add to Models'}
+                  {openaiModelAdded ? 'Already Added' : 'Add to Models'}
                 </button>
               </div>
             )}

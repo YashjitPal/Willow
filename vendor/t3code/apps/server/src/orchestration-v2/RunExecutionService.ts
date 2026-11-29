@@ -1373,9 +1373,11 @@ export const layer: Layer.Layer<
             modelSelection: input.modelSelection,
             runtimePolicy: input.runtimePolicy,
           };
+          const trimmedCommand = input.message.text.trim().toLowerCase();
           const compact =
             input.message.attachments.length === 0 &&
-            input.message.text.trim().toLowerCase() === "/compact";
+            (trimmedCommand === "/compact" ||
+              (input.session.driver === "cursor" && trimmedCommand === "/compress"));
           const startTurn = compact
             ? (input.session.compactThread?.(turnInput) ??
               Effect.fail(

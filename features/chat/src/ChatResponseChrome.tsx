@@ -12,6 +12,7 @@ type Reaction = 'like' | 'dislike' | null;
 const noop = () => {};
 
 interface ResponseActionsProps {
+  taskActions?: { exportToDocs: () => void; draftInGmail: () => void };
   reaction: Reaction;
   listening: boolean;
   canRedo: boolean;
@@ -160,6 +161,7 @@ export const ShowCodeToggle: React.FC<{ open: boolean; onToggle: () => void }> =
 };
 
 export const ResponseActions: React.FC<ResponseActionsProps> = ({
+  taskActions,
   reaction,
   listening,
   canRedo,
@@ -193,25 +195,27 @@ export const ResponseActions: React.FC<ResponseActionsProps> = ({
    * Both trailing rows are conditional and compose in that order.
    */
   const menuItems = [
-    { label: 'Branch in new chat', symbol: 'arrow_split' },
+    ...(taskActions ? [] : [{ label: 'Branch in new chat', symbol: 'arrow_split' }]),
     { label: listening ? 'Stop listening' : 'Listen', symbol: listening ? 'stop_circle' : 'tts', action: onListen },
-    { label: 'Export to Docs', symbol: 'docs' },
-    { label: 'Draft in Gmail', symbol: 'gmail' },
+    { label: 'Export to Docs', symbol: 'docs', action: taskActions?.exportToDocs },
+    { label: 'Draft in Gmail', symbol: 'gmail', action: taskActions?.draftInGmail },
     { label: 'Report legal issue', symbol: 'flag' },
     ...(canShowSources ? [{ label: 'View sources', symbol: 'link_2', action: onShowSources }] : []),
     ...(canShowThinking ? [{ label: 'Show thinking steps', symbol: 'route', action: onShowThinking }] : []),
   ];
 
+  const menuWidth = taskActions ? (compact ? 227 : 195) : 208;
+  const largeMenuRows = taskActions && compact;
+  const menuRowHeight = largeMenuRows ? 40 : 36;
   const openMenu = () => {
     const rect = triggerRef.current?.getBoundingClientRect();
     if (!rect) return;
 
-    const menuWidth = 208;
     // Derived rather than tabulated: each row is h-9 (36px, Gemini's measured
     // row height) inside the pane's p-2. The two constants this replaces (196
     // and 232) are what the formula returns for 5 and 6 rows, and a third
     // conditional row made the table the wrong shape.
-    const menuHeight = menuItems.length * 36 + 16;
+    const menuHeight = menuItems.length * menuRowHeight + 16;
     const left = Math.min(Math.max(8, rect.left), window.innerWidth - menuWidth - 8);
     const opensAbove = rect.top > menuHeight + 16;
 
@@ -375,6 +379,7 @@ export const ResponseActions: React.FC<ResponseActionsProps> = ({
               } p-2 font-['Google_Sans_Flex','Google_Sans','Helvetica_Neue',sans-serif]`}
               style={{
                 ...menuPosition,
+                width: menuWidth,
                 transformOrigin: menuPosition.bottom !== undefined ? 'left bottom' : 'left top',
               }}
             >
@@ -386,6 +391,7 @@ export const ResponseActions: React.FC<ResponseActionsProps> = ({
                     type="button"
                     role="menuitem"
                     disabled={unavailable}
+                    style={largeMenuRows ? { height: menuRowHeight, fontSize: 15, lineHeight: '20px' } : undefined}
                     aria-disabled={unavailable}
                     /*
                      * No `title` here. A menu row already states what it does,

@@ -35,6 +35,34 @@ export function cursorSdkParameterPriority(parameterId: string): number {
   }
 }
 
+export function cursorModelContextWindow(modelSelection: ModelSelection): number {
+  for (const option of modelSelection.options ?? []) {
+    if (option.id !== "contextWindow" && option.id !== "context") {
+      continue;
+    }
+    const raw = String(option.value).trim().toLowerCase();
+    const match = raw.match(/^(\d+(?:\.\d+)?)\s*(k|m)?$/);
+    if (!match) {
+      continue;
+    }
+    const value = Number(match[1]);
+    if (!Number.isFinite(value) || value <= 0) {
+      continue;
+    }
+    const unit = match[2];
+    const tokens =
+      unit === "m" ? Math.round(value * 1_000_000) : unit === "k" ? Math.round(value * 1_000) : Math.round(value);
+    if (tokens > 0) {
+      return tokens;
+    }
+  }
+  const slug = modelSelection.model.trim().toLowerCase();
+  if (slug.startsWith("gemini-") || slug.startsWith("muse-") || slug.startsWith("claude-opus-") || slug.startsWith("claude-fable-")) {
+    return 1_000_000;
+  }
+  return 200_000;
+}
+
 export function cursorSdkModelSelection(modelSelection: ModelSelection): CursorSdkModelSelection {
   return {
     id: modelSelection.model === "auto" ? "default" : modelSelection.model,

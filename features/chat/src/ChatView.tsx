@@ -26,6 +26,7 @@ import { GeneratedMediaCard } from './media/GeneratedMediaCard';
 import { SentImageViewer } from './media/SentImageViewer';
 import { ScrollToBottomFab } from './ScrollToBottomFab';
 import { useScrollToBottom } from './scroll-to-bottom';
+import { ChatStartControls } from './ChatStartControls';
 import { $libraryOpenRequest, pendingLibraryOpen } from './library-page/library-open';
 import { reportChatOnScreen, trackResearchChat } from './chat-status';
 import { isThreadImage, newestThreadImage } from './media/previous-image';
@@ -59,7 +60,6 @@ import { gemLogoSpec } from '@willow/gems/GemLogo';
 import { useNotebookDisk } from '@willow/notebooks/useNotebookDisk';
 import { HeroSection, PinnedChatGreeting, useGreetingReady } from '@willow/media/MediaHome';
 import { BottomPanel } from '@willow/media/MediaShowcase';
-import { TextShimmer } from '@willow/ui/text-shimmer';
 import { MaterialSymbol } from '@willow/ui/MaterialSymbol';
 import { StreamingMarkdown } from '@willow/ui/StreamingMarkdown';
 import { CodeExecutionPanel } from '@willow/ui/CodeExecutionPanel';
@@ -132,6 +132,7 @@ import { useOffscreenMessageSkip } from './offscreen-message-skip';
 import { MARKDOWN_BLOCK_BLEED_PX } from '@willow/ui/streaming-markdown-styles';
 import { waitForBrowserPaint } from './chat-timing';
 import { useCompactViewport } from './use-compact-viewport';
+import { animateTurnEntrance } from '@willow/ui/turn-entrance';
 import { findDeepBlockAnchor } from './scroll-anchor';
 import { $chatPanelOpen, $voiceModeActive } from './chat-panel-store';
 import { useStore } from '@nanostores/react';
@@ -292,36 +293,6 @@ const observeHeight = (
  */
 const PANEL_PIN_TAIL_MS = 120;
 
-/**
- * Sampler for the app's emphasised curve, `cubic-bezier(0.2, 0, 0, 1)`.
- *
- * The new-turn entrance drives a transform AND a scrollTop off one timeline, so
- * the easing has to be evaluated in JS instead of handed to CSS. Newton-Raphson
- * to invert x(u), then evaluate y(u); the curve is steep early, so a handful of
- * iterations from a linear guess lands well inside a pixel.
- */
-const sampleEmphasisedEase = (t: number): number => {
-  const axis = (c1: number, c2: number, u: number) => {
-    const a = 3 * c1;
-    const b = 3 * (c2 - c1) - a;
-    const c = 1 - a - b;
-    return ((c * u + b) * u + a) * u;
-  };
-  const axisSlope = (c1: number, c2: number, u: number) => {
-    const a = 3 * c1;
-    const b = 3 * (c2 - c1) - a;
-    const c = 1 - a - b;
-    return (3 * c * u + 2 * b) * u + a;
-  };
-  let u = t;
-  for (let i = 0; i < 5; i += 1) {
-    const slope = axisSlope(0.2, 0, u);
-    if (Math.abs(slope) < 1e-6) break;
-    u -= (axis(0.2, 0, u) - t) / slope;
-  }
-  return axis(0, 1, Math.min(1, Math.max(0, u)));
-};
-
 interface ChatViewProps {
   modelConfig: any;
   selectedModelId: string;
@@ -340,6 +311,8 @@ interface ChatViewProps {
    * snackbar from the prompt Copy button, which lives in this tree.
    */
   onNewChat?: () => void;
+  onOpenTasks: () => void;
+  fromTask?: boolean;
   /** Workspace colour from the profile; tints the voice orb. */
   workspaceColor?: WorkspaceColorName;
 }
@@ -359,6 +332,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   isSidebarCollapsed = true,
   onCollapseSidebar,
   onNewChat,
+  onOpenTasks,
+  fromTask,
   workspaceColor,
 }) => {
   const { isLight } = useThemeMode();
@@ -603,7 +578,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (turnId && listener) detachChatTurnListener(turnId, listener);
     attachedListenerRef.current = null;
     attachedTurnIdRef.current = null;
-    setIsTurnConnected(false);
     setNonGeminiStep(0);
   });
 
@@ -683,10 +657,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
       setIsGenerating(false);
       setStreaming('');
       setIsThinking(false);
-      isThinkingRef.current = false;
-      setThinkSeconds(0);
-      thinkSecondsRef.current = 0;
-      setIsTurnConnected(false);
       setNonGeminiStep(0);
       return false;
     }
@@ -751,7 +721,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
 
     // Still running. Re-point every piece of component state the stop button and
-    // the shimmer row read, then attach so subsequent deltas land here.
+    // the thinking row read, then attach so subsequent deltas land here.
     //
     // MAX, never REVEAL_INITIAL_COUNT: the reveal effect force-collapses its
     // window the instant `isGenerating` is true, and that path has no scroll
@@ -773,10 +743,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setStreaming(record.content);
     setThinkingPhase(record.phase);
     setIsThinking(record.isThinking);
-    isThinkingRef.current = record.isThinking;
-    setThinkSeconds(record.thinkSeconds);
-    thinkSecondsRef.current = record.thinkSeconds;
-    setIsTurnConnected(!!record.isConnected || !!record.content || !!record.thinkingText);
     setNonGeminiStep(0);
     generationAbortRef.current = record.abort;
     sendInFlightRef.current = true;
@@ -1119,15 +1085,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
   // Track the deferred clear so a new turn can cancel it before accepting text.
   const streamingClearRafRef = useRef<number | null>(null);
   const [isThinking, setIsThinking] = useState(false);
-  // Pre-response activity label. Stays on the shimmer row until the first real
-  // text token streams ('responding'), so tool calls (search / code exec) don't
-  // prematurely flip the row to "Thought for Ns".
+  // The runner keeps the current activity visible until the first non-whitespace answer token.
   const [thinkingPhase, setThinkingPhase] = useState<StreamPhase>('thinking');
-  const [thinkSeconds, setThinkSeconds] = useState(0);
   // The connected app whose tool the attached turn is running: "Connecting to <app>".
   const [connectingApp, setConnectingApp] = useState<string | null>(null);
-  // True once the attached turn connects to upstream or receives its first chunk.
-  const [isTurnConnected, setIsTurnConnected] = useState(false);
   // Progressive thought step index for non-Gemini models that lack native thought signatures.
   const [nonGeminiStep, setNonGeminiStep] = useState(0);
   // The composer's "@" menu (models, apps) and "/" menu (enabled skills).
@@ -1875,7 +1836,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   // A creation tool picked on the zero state opens its gallery, the composer docked under it.
   const galleryTool = !hasStarted && !showBlankThread && !activeGem && !imagesPage && isGalleryTool(composerTool) ? composerTool : null;
   // A Gem's zero state is its card in the thread, with the composer already docked.
-  const isThreadDocked = hasStarted || showBlankThread || !!activeGem || !!galleryTool;
+  const composerOverlaysThread = hasStarted || showBlankThread;
+  const isThreadDocked = composerOverlaysThread || !!activeGem || !!galleryTool;
   /*
    * The disclaimer does NOT ride the boot dock.
    *
@@ -2043,6 +2005,24 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLDivElement>(null);
+  const composerInset = useCallback(() => footerRef.current?.offsetHeight ?? 0, []);
+  const threadViewportHeight = useCallback((scroller: HTMLElement) =>
+    scroller.clientHeight - composerInset(), [composerInset]);
+  useLayoutEffect(() => {
+    const scroller = chatScrollRef.current;
+    const footer = footerRef.current;
+    if (!composerOverlaysThread || !scroller || !footer) return;
+    // Padding lets the last reply scroll clear of the floating composer. The existing
+    // content-box observers also see the reading area shrink as the composer wraps.
+    const measure = () => scroller.style.setProperty('--chat-footer-height', `${composerInset()}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(footer);
+    return () => {
+      observer.disconnect();
+      scroller.style.removeProperty('--chat-footer-height');
+    };
+  }, [composerOverlaysThread, composerInset]);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
   // Records each message's real rendered height and hands back the style that
   // lets Chrome skip layout for the ones scrolled out of view. See the module
@@ -2070,162 +2050,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [revealCount, setRevealCount] = useState(Number.MAX_SAFE_INTEGER);
   const revealRafRef = useRef<number | null>(null);
   const skipNextNativeScrollRef = useRef(false);
-  const turnEntranceRafRef = useRef<number | null>(null);
   const turnEntranceCleanupRef = useRef<(() => void) | null>(null);
-
   const stopTurnEntrance = useCallback(() => {
-    if (turnEntranceRafRef.current !== null) {
-      cancelAnimationFrame(turnEntranceRafRef.current);
-      turnEntranceRafRef.current = null;
-    }
     turnEntranceCleanupRef.current?.();
     turnEntranceCleanupRef.current = null;
   }, []);
-
-  /**
-   * Glide the new turn up through the blank space the previous reply left behind.
-   *
-   * The reserve that keeps the thread scrollable only ever sits under the LAST
-   * assistant message, so sending hands it to the new placeholder and the old
-   * reply snaps back to its true height in the same commit. After a long reply
-   * that costs nothing — it had outgrown the reserve and was really that tall,
-   * so the new bubble still lands far below the fold and native smooth scrolling
-   * has a viewport of runway. After a SHORT one almost all of that height was
-   * the reserve, so it evaporates, and the bubble is inserted ~200px down with
-   * nowhere left to travel. Native smooth scrolling is distance-aware, so it
-   * finishes in a snap. That is the "no animation" case, and the animation was
-   * never the thing that differed.
-   *
-   * So we animate the distance the geometry no longer provides: the turn keeps
-   * its real position and is only DRAWN low, by however much blank space is
-   * showing beneath it, then eased home. Nothing is propped open and no layout
-   * is held, which is what makes a mid-flight scroll survivable — the offset is
-   * pure paint, so surrendering it costs one short settle and never a reflow.
-   *
-   * Transform and scroll ride ONE timeline rather than running back to back:
-   * split into "glide, then scroll" the bubble decelerates into the handover and
-   * re-accelerates out of it, which reads as a hitch precisely when both stages
-   * are long. Weighting them by distance keeps on-screen velocity continuous, so
-   * the turn covers the empty space and the thread's own travel as one ramp.
-   */
-  const runTurnEntrance = useCallback((
-    container: HTMLDivElement,
-    elements: HTMLElement[],
-    anchorEl: HTMLElement,
-    offset: number,
-  ) => {
-    stopTurnEntrance();
-    const startScrollTop = container.scrollTop;
-    // Re-derive the destination from LIVE geometry instead of trusting a value
-    // captured at send time.
-    //
-    // A scroll animation advances on wall-clock, so a long frame — a heavy
-    // Recents list re-rendering is the one that does it here — can take progress
-    // from a fraction straight past 1. The frame that lands after the stall then
-    // applies the animation's END state in one step. If that end state is a
-    // scrollTop computed before the reply existed, it is stale by exactly the
-    // layout the reply added, and applying it drags the thread visibly DOWN.
-    // Measured at 144px = TARGET_VISUAL_OFFSET + MESSAGE_GAP + THREAD_BOTTOM_PADDING,
-    // the constant in the reserve this target is derived from, on every occurrence.
-    //
-    // Recomputing per frame means a dropped frame costs smoothness, never
-    // correctness: however late the frame arrives, it targets where the anchor
-    // is NOW. Clamping to the live max matters for the same reason — the reserve
-    // is still settling while the first tokens arrive.
-    const liveTarget = () => Math.max(0, Math.min(
-      anchorEl.offsetTop - threadGeometryRef.current.targetOffset,
-      container.scrollHeight - container.clientHeight,
-    ));
-    const total = offset + Math.max(0, liveTarget() - startScrollTop);
-    // Distance-matched to the browser's own smooth-scroll pacing, so a turn that
-    // needs no glide still feels like the scroll it replaces.
-    const duration = Math.min(520, Math.max(240, 240 + total * 0.28));
-
-    for (const el of elements) el.style.transform = `translateY(${offset}px)`;
-
-    let currentOffset = offset;
-    let cancelled = false;
-    // The animation writes scrollTop, which fires `scroll` — so we listen for
-    // the INPUT instead. A wheel tick or a drag means the user has taken over.
-    const interrupt = () => {
-      if (cancelled) return;
-      cancelled = true;
-      if (turnEntranceRafRef.current !== null) {
-        cancelAnimationFrame(turnEntranceRafRef.current);
-        turnEntranceRafRef.current = null;
-      }
-      // Dropping the offset outright would teleport the turn up by whatever is
-      // left of it. Hand it back over a short settle instead, so an interrupt
-      // during a big glide resolves rather than cuts.
-      const handoverFrom = currentOffset;
-      const handoverStart = performance.now();
-      const HANDOVER_MS = 120;
-      const settle = (now: number) => {
-        const t = Math.min(1, (now - handoverStart) / HANDOVER_MS);
-        const value = handoverFrom * (1 - sampleEmphasisedEase(t));
-        for (const el of elements) {
-          el.style.transform = t >= 1 ? '' : `translateY(${value}px)`;
-        }
-        turnEntranceRafRef.current = t >= 1 ? null : requestAnimationFrame(settle);
-      };
-      turnEntranceRafRef.current = requestAnimationFrame(settle);
-      detach();
-    };
-    const detach = () => {
-      container.removeEventListener('wheel', interrupt);
-      container.removeEventListener('touchstart', interrupt);
-      container.removeEventListener('keydown', interrupt);
-    };
-    container.addEventListener('wheel', interrupt, { passive: true });
-    container.addEventListener('touchstart', interrupt, { passive: true });
-    container.addEventListener('keydown', interrupt);
-
-    const start = performance.now();
-    const step = (now: number) => {
-      const progress = Math.min(1, (now - start) / duration);
-      const eased = sampleEmphasisedEase(progress);
-      const travelled = total * eased;
-      // Spend the offset first, then the scroll: the bubble crosses the empty
-      // space and only pushes the thread once it has caught up to it.
-      currentOffset = Math.max(0, offset - travelled);
-      for (const el of elements) {
-        el.style.transform = progress >= 1 || currentOffset === 0
-          ? ''
-          : `translateY(${currentOffset}px)`;
-      }
-      // Fraction of the SCROLL leg completed, applied to the target as it stands
-      // this frame. `startScrollTop` is a floor, never a destination: the reserve
-      // shrinks as the reply fills it, so re-reading the target is what keeps a
-      // late frame from rewinding the thread.
-      const scrollLeg = Math.max(0, total - offset);
-      const scrollEased = scrollLeg === 0 ? 1 : Math.min(1, Math.max(0, travelled - offset) / scrollLeg);
-      const destination = liveTarget();
-      const next = destination <= startScrollTop
-        ? startScrollTop
-        : startScrollTop + (destination - startScrollTop) * scrollEased;
-      // Never rewind. This entrance only travels DOWN the document, so a frame
-      // that computes a SMALLER scrollTop than the one already on screen is wrong
-      // by definition — and that write is the teleport. The old line pinned
-      // scrollTop to `startScrollTop` for the whole glide phase, so any scroll
-      // layout had already applied (content inserted above the viewport, the
-      // reserve collapsing as the reply lands) was forced back on the next frame.
-      // A long frame makes it visible rather than causing it: the stall gives
-      // layout room to move first, then one write undoes it in a single step.
-      if (next > container.scrollTop) container.scrollTop = next;
-      if (progress < 1) {
-        turnEntranceRafRef.current = requestAnimationFrame(step);
-      } else {
-        turnEntranceRafRef.current = null;
-        detach();
-      }
-    };
-    turnEntranceCleanupRef.current = () => {
-      cancelled = true;
-      detach();
-      for (const el of elements) el.style.transform = '';
-    };
-    turnEntranceRafRef.current = requestAnimationFrame(step);
-  }, [stopTurnEntrance]);
 
   const [responseAreaMinHeight, setResponseAreaMinHeight] = useState<number | undefined>(undefined);
   const [needsScrollPadding, setNeedsScrollPadding] = useState(false);
@@ -2382,6 +2211,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const backToBottom = useScrollToBottom({
     scrollerRef: chatScrollRef,
     contentBottom: threadContentBottom,
+    bottomInset: composerInset,
     empty: !hasStarted,
     replying: isGenerating || isResponseRevealing || isLive,
   });
@@ -2399,7 +2229,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         const { targetOffset, messageGap } = threadGeometryRef.current;
         return Math.max(
           0,
-          c.clientHeight
+          threadViewportHeight(c)
             - targetOffset
             - msgEl.offsetHeight
             - (editingUserId === lastUser?.id ? 0 : messageGap)
@@ -2408,12 +2238,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
       });
     };
     sync();
-    // The composer is a SIBLING of this scroller, not a child, so every time it
-    // grows or shrinks — a line wraps, backspace unwraps one, the fullscreen
-    // toggle fires — this container's clientHeight changes by the same amount
-    // and the reserve has to move with it. The two cancel exactly: the viewport
-    // gains N px at the bottom, the spacer under the last response gains N px,
-    // scrollHeight and maxScrollTop both hold, nothing appears to move.
+    // As the composer grows, the scroller gains bottom padding and the response
+    // reserve shrinks by the same amount, keeping the current turn anchored.
     //
     // They only cancel IF THEY LAND IN THE SAME FRAME. A bare setState from a
     // ResizeObserver is batched and can paint after the resize, so for one frame
@@ -2429,18 +2255,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
     const ro = observeHeight(() => flushSync(sync), panelDeferMs);
     ro.observe(c);
     return () => ro.disconnect();
-  }, [hasStarted, editingUserId, isCompact]);
+  }, [hasStarted, editingUserId, isCompact, threadViewportHeight]);
 
   // ── Refs ───────────────────────────────────────────────────────────────────
-  // The elapsed-seconds ticker itself lives on the turn record, driven by the
-  // runner, so it survives this component and cannot be shared by two turns.
-  // These mirror the DISPLAYED turn's thinking state for the render path.
-  const isThinkingRef = useRef(false);
-  const thinkSecondsRef = useRef(0);
-
-  useEffect(() => { isThinkingRef.current = isThinking; }, [isThinking]);
-  useEffect(() => { thinkSecondsRef.current = thinkSeconds; }, [thinkSeconds]);
-
   useEffect(() => () => {
     if (streamingClearRafRef.current !== null) {
       cancelAnimationFrame(streamingClearRafRef.current);
@@ -2473,7 +2290,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       // Reserve response-area height on the new placeholder BEFORE scrolling so
       // there's enough scrollHeight to reach the target.
       const preMinH =
-        c.clientHeight - threadGeometryRef.current.targetOffset - msgEl.offsetHeight
+        threadViewportHeight(c) - threadGeometryRef.current.targetOffset - msgEl.offsetHeight
           - threadGeometryRef.current.messageGap - THREAD_BOTTOM_PADDING;
       flushSync(() => {
         setResponseAreaMinHeight(Math.max(0, preMinH));
@@ -2505,7 +2322,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
        // name. Land on the anchor in this same frame.
        //
        // This is the exact position both animated paths below settle on
-       // (`liveTarget()` in runTurnEntrance, and `scrollIntoView({block:'start'})`
+       // (the target in animateTurnEntrance, and `scrollIntoView({block:'start'})`
        // against the `scrollMarginTop: TARGET_VISUAL_OFFSET` on each message), so
        // the chat now opens where the animation used to finish. It replaces a
        // hard jump to `messages[length - 1 - 4]` that existed only to give the
@@ -2528,7 +2345,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
        // scrolling, which already covers the full distance and is what the
        // comment above is about. Only a turn that would otherwise barely move
        // gets the glide, and it gets exactly the distance it was short by.
-       const entranceOffset = Math.round(c.clientHeight - (msgEl.offsetTop - startTop));
+       const entranceOffset = Math.round(threadViewportHeight(c) - (msgEl.offsetTop - startTop));
 
        if (entranceOffset <= 0) {
          msgEl.scrollIntoView({
@@ -2547,9 +2364,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
          .map((m) => messageRefs.current[m.id])
          .filter((el): el is HTMLDivElement => el !== null);
 
-       runTurnEntrance(c, entering, msgEl, entranceOffset);
+       turnEntranceCleanupRef.current = animateTurnEntrance(c, entering,
+         () => msgEl.offsetTop - threadGeometryRef.current.targetOffset, entranceOffset);
      });
-  }, [messages, runTurnEntrance, stopTurnEntrance]);
+  }, [messages, stopTurnEntrance, threadViewportHeight]);
 
   // ── Recalculate reserved height when the viewport OR footer height changes.
   //    Intentionally NOT keyed on `messages` — the scroll-to-top RAF is the
@@ -2568,7 +2386,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         const { targetOffset, messageGap } = threadGeometryRef.current;
         return Math.max(
           0,
-          c.clientHeight
+          threadViewportHeight(c)
             - targetOffset
             - msgEl.offsetHeight
             - (editingUserId === lastUser?.id ? 0 : messageGap)
@@ -2597,7 +2415,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (lastUserEl) ro.observe(lastUserEl);
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasStarted, lastUserMessageId, editingUserId, isCompact]);
+  }, [hasStarted, lastUserMessageId, editingUserId, isCompact, threadViewportHeight]);
 
   // ── Keep needsScrollPadding in sync with whether the reply CONTENT fits
   //    above the footer. Bidirectional: flips true when content outgrows the
@@ -2627,11 +2445,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }, [messages, responseAreaMinHeight, streaming]);
 
   // ── Helpers ────────────────────────────────────────────────────────────────
-  const stopThinking = useCallback(() => {
-    isThinkingRef.current = false;
-    setIsThinking(false);
-  }, []);
-
   const resolveModel = useCallback(
     () => resolveChatModel({ modelConfig, selectedModelId, apiKeys }),
     [modelConfig, selectedModelId, apiKeys],
@@ -2639,7 +2452,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   // Step progressive status lines for non-Gemini models that lack native thought signatures
   useEffect(() => {
-    if (!isGenerating || !isThinking || !isTurnConnected) {
+    if (!isGenerating || !isThinking) {
       return;
     }
     const activeTurn = attachedTurnIdRef.current ? getChatTurn(attachedTurnIdRef.current) : null;
@@ -2652,7 +2465,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       setNonGeminiStep((s) => s + 1);
     }, 3500);
     return () => clearInterval(interval);
-  }, [isGenerating, isThinking, isTurnConnected, resolveModel]);
+  }, [isGenerating, isThinking, resolveModel]);
 
   const newId = () => crypto.randomUUID?.() || Math.random().toString(36).slice(2);
 
@@ -2700,15 +2513,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const buildTurnListener = useCallback((turnId: string): ChatTurnListener => ({
     onText: (content) => {
       if (attachedTurnIdRef.current !== turnId) return;
-      setIsTurnConnected(true);
-      if (isThinkingRef.current) {
-        const record = getChatTurn(turnId);
-        if (record) {
-          thinkSecondsRef.current = record.thinkSeconds;
-          setThinkSeconds(record.thinkSeconds);
-        }
-        stopThinking();
-      }
       // Provider callbacks can drain an already-buffered SSE response in a tight
       // microtask chain. Force each accumulated value into React before the
       // final message/cleanup updates can absorb it.
@@ -2716,7 +2520,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
     },
     onThinking: (record) => {
       if (attachedTurnIdRef.current !== turnId) return;
-      setIsTurnConnected(true);
       setMessages((prev) => prev.map((message) =>
         message.id === record.assistantId
           ? { ...message, thinkingText: record.thinkingText }
@@ -2725,15 +2528,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
     },
     onPhase: (record) => {
       if (attachedTurnIdRef.current !== turnId) return;
-      if (record.isConnected) setIsTurnConnected(true);
-      // Keep the shimmer row live with the right label until real text streams.
-      // 'responding' is handled by the onText branch above.
-      if (record.phase !== 'responding') setThinkingPhase(record.phase);
+      setIsThinking(record.isThinking);
+      setThinkingPhase(record.phase);
       setConnectingApp(record.connectingApp ?? null);
-      if (record.isThinking) {
-        thinkSecondsRef.current = record.thinkSeconds;
-        setThinkSeconds(record.thinkSeconds);
-      }
       // Code panels land mid-stream, so they reach the message here rather than
       // waiting for `finalizeAssistant` the way citations do — Gemini shows the
       // toggle as soon as the first block arrives. The runner republishes a fresh
@@ -2828,7 +2625,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         // its streaming buffer mid-response.
         if (generationAbortRef.current === record.abort) generationAbortRef.current = null;
         sendInFlightRef.current = false;
-        stopThinking();
+        setIsThinking(false);
         setConnectingApp(null);
         // Keep the final streaming value alive through the completion commit.
         // The completed message now owns the same text, so clearing next frame
@@ -2841,7 +2638,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         setIsGenerating(false);
       });
     },
-  }), [openErrorDialog, stopThinking]);
+  }), [openErrorDialog]);
 
   // ── Send ───────────────────────────────────────────────────────────────────
   const buildAiHistory = useCallback(
@@ -2946,12 +2743,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
       setIsGenerating(true);
       setIsThinking(true);
       setThinkingPhase('thinking');
-      isThinkingRef.current = true;
-      setThinkSeconds(0);
-      thinkSecondsRef.current = 0;
       setStreaming('');
       setRevealingResponseId(null);
-      setIsTurnConnected(false);
       setNonGeminiStep(0);
       // The elapsed-seconds ticker lives on the turn record now, driven by the
       // runner: two concurrent turns would otherwise share one interval handle,
@@ -2959,7 +2752,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       if (!apiKey) {
         sendInFlightRef.current = false;
-        stopThinking();
+        setIsThinking(false);
         setIsGenerating(false);
         const missingKeyError = `API key for ${provider} is missing. Add one in Settings > Models to start chatting.`;
         showCopyToast('Something went wrong', {
@@ -2999,7 +2792,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
         isThinking: true,
         thinkStartedAt: Date.now(),
         thinkSeconds: 0,
-        isConnected: false,
         abort: new AbortController(),
         status: 'running',
         settledBy: null,
@@ -3411,7 +3203,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
     // but leave the think timer alone.
     setIsGenerating(true);
     setIsThinking(false);
-    isThinkingRef.current = false;
     setStreaming('');
     setRevealingResponseId(null);
   }, []);
@@ -3420,7 +3211,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     (opts?: { error?: string; aborted?: boolean }) => {
       const turn = liveTurnRef.current;
       liveTurnRef.current = null;
-      stopThinking();
+      setIsThinking(false);
       setIsGenerating(false);
       if (!turn) return;
       // If neither a transcript nor a model token ever arrived (e.g. mic blip),
@@ -3479,7 +3270,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         setStreaming('');
       });
     },
-    [stopThinking]
+    []
   );
 
   /**
@@ -3961,7 +3752,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (messageElement) {
       const nextReserve = Math.max(
         0,
-        container.clientHeight
+        threadViewportHeight(container)
           - threadGeometryRef.current.targetOffset
           - messageElement.offsetHeight
           - threadGeometryRef.current.messageGap
@@ -4115,7 +3906,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           the moment streamed content grows tall enough to spawn a scrollbar. */}
       <div
         ref={chatScrollRef}
-        className={`gemini-chat-scrollbar min-h-0 flex-1 ${
+        className={`gemini-chat-scrollbar min-h-0 flex-1 ${composerOverlaysThread ? 'willow-chat-thread-scroller' : ''} ${
           !hasStarted && !showBlankThread && !galleryTool && !imagesPage
             ? 'overflow-y-hidden min-[961px]:overflow-y-auto'
             : 'overflow-y-auto'
@@ -4171,10 +3962,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
         )}
         {!hasStarted && !showBlankThread && !activeGem && (galleryTool || imagesPage ? null : (
           <>
-            <div className="h-full w-full">
+            <div className="chat-start-hero h-full w-full">
               <HeroSection
                 initialMode="chat"
                 pinnedComposer
+                fromTask={fromTask}
                 onPromptSubmit={(prompt, _mode, attachments, tool) => handleSend(prompt, undefined, attachments, tool)}
                 onStartLive={handleStartLive}
                 modelConfig={modelConfig}
@@ -4674,30 +4466,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       : thinkingPhase === 'executing' ? 'Running code'
                       : null
                     : null);
-                  const isGemini = msg.modelSnapshot?.provider === 'gemini';
-                  const isConnected = isLastAssistant && generating
-                    ? isTurnConnected
-                    : !!(msg.content || msg.thinkingText || msg.media?.length || msg.codeExecutions?.length);
-                  /* `tooling` reads the heading too, so the row holds the last
-                     thought heading while the tool runs rather than falling back
-                     to bare dots for the seconds a document takes to write. */
-                  const thoughtHeading = active && (thinkingPhase === 'thinking' || thinkingPhase === 'tooling')
-                    ? (isGemini
-                        ? latestThoughtHeading(msg.thinkingText || '')
-                        : (isConnected ? getNonGeminiThoughtHeading(nonGeminiStep) : null))
-                    : null;
-                  // Gemini replaces the label with the newest section heading of
-                  // its own thought stream. Non-Gemini models without native thought
-                  // signatures cycle through hardcoded progressive status lines once
-                  // connected. Tool states use the same animated status channel in both.
+                  const provider = msg.modelSnapshot?.provider;
+                  const thoughtHeading = provider && provider !== 'gemini'
+                    ? getNonGeminiThoughtHeading(nonGeminiStep)
+                    : latestThoughtHeading(msg.thinkingText || '');
                   const summaryHeading = statusHeading ?? thoughtHeading;
-                  // Gemini shows no generic label at any point: its row is the
-                  // dots alone until the first heading arrives, then the heading.
-                  // Non-Gemini models similarly suppress labels until connection is
-                  // established or the first token arrives.
-                  const suppressLabel =
-                    (isGemini && thinkingPhase === 'thinking') ||
-                    (!isGemini && !isConnected && !statusHeading);
                   return (
                     <motion.div
                       initial={{ opacity: 0 }}
@@ -4714,7 +4487,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         gap: summaryHeading ? '12px' : '10px',
                         // Held for the whole Gemini row, not just once a heading
                         // exists, so the dots do not shift when one arrives.
-                        minHeight: summaryHeading || suppressLabel ? 24 : undefined,
+                        minHeight: 24,
                         // On a desktop Gemini's row drops 4px once it carries a
                         // heading (192 against the bare dots' 188, under the same
                         // bubble). At 960 and below this row already lands where
@@ -4723,7 +4496,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       }}
                     >
                       <GeminiThinkingVisualizer />
-                      {summaryHeading ? (
+                      {summaryHeading && (
                         <ThoughtSummaryLine
                           // Tool statuses are app-owned priority messages. A
                           // separate key lets them take over immediately,
@@ -4734,12 +4507,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           app={app ?? undefined}
                           heading={summaryHeading}
                         />
-                      ) : suppressLabel ? null : active ? (
-                        <TextShimmer className="text-[15.15px] font-medium" duration={1.5}>
-                          Thinking
-                        </TextShimmer>
-                      ) : (
-                        <span className="text-[15.15px] font-medium">Thinking</span>
                       )}
                     </motion.div>
                   );
@@ -5176,21 +4943,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
         )}
       </div>
 
-      {/* Bottom-docked input (footer). Position relative makes it a sibling in the
-          flex column, ensuring the scroller above it terminates correctly instead
-          of spanning under it.
-
-          It drops to `static` in the zero state on purpose: the composer inside
-          is lifted out of flow and centred on the *chat area*, so it must resolve
-          its containing block against the column above, not against this 49px
-          strip. Nothing else here needs the positioning context — the orb and the
-          settings trigger are `fixed`, and the dialog is a top-layer `<dialog>`. */}
+      {/* The conversation scrolls behind its footer. In the centred zero state
+          the composer resolves its position against the chat column. */}
       <div
         ref={footerRef}
-        className={`${isThreadDocked ? 'relative' : ''} z-30 flex shrink-0 flex-col items-center`}
+        className={`${composerOverlaysThread ? 'absolute inset-x-0 bottom-0 pointer-events-none [&>dialog]:pointer-events-auto' : isThreadDocked ? 'relative' : ''} z-30 flex shrink-0 flex-col items-center`}
       >
-        {/* Gemini's native 28px fading gradient overlay that covers the bottom edge of the scroller */}
-        {isThreadDocked && !canvasFullWidth && (
+        {/* Gem and gallery landing pages keep their in-flow footer. */}
+        {isThreadDocked && !composerOverlaysThread && !canvasFullWidth && (
           <div
             className="pointer-events-none absolute bottom-full left-0 right-0 h-[28px] w-full"
             style={{
@@ -5267,7 +5027,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div
           ref={composerLayerRef}
           className={isThreadDocked
-            ? `w-full flex justify-center px-4 max-[960px]:pt-3 pb-[12px] min-[769px]:pb-[49px] pointer-events-auto ${isLight ? 'bg-[#faf9f9]' : 'bg-[var(--studio-surface,#0f0f0f)]'} transition-[opacity,visibility] duration-500 ease-[cubic-bezier(0.2,0,0,1)] ${
+            ? `w-full flex justify-center px-4 max-[960px]:pt-3 pb-[12px] min-[769px]:pb-[49px] ${composerOverlaysThread ? 'willow-chat-composer-overlay' : `pointer-events-auto ${isLight ? 'bg-[#faf9f9]' : 'bg-[var(--studio-surface,#0f0f0f)]'}`} transition-[opacity,visibility] duration-500 ease-[cubic-bezier(0.2,0,0,1)] ${
               /* Full screen fades the composer out over 500ms on the fab's own curve
                  (Gemini's `.input-area-container.hide-input`), and back in on collapse. */
               canvasFullWidth ? 'min-[960px]:pointer-events-none min-[960px]:invisible min-[960px]:opacity-0 min-[960px]:!bg-transparent' : ''
@@ -5367,7 +5127,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               // no layout either way — the line is `absolute top-full`.
               showDisclaimer={showComposerDisclaimer}
               docked={isThreadDocked}
-              conversation={hasStarted || showBlankThread}
+              conversation={composerOverlaysThread}
               currentMode="chat"
               onModeChange={() => {}}
               onSubmit={(prompt, _mode, attachments, tool, toolOptions) => {
@@ -5398,6 +5158,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
               composerRef={composerHandleRef}
             />
             <ChatMentions host={composerBox} options={mentionOptions} onPick={pickMention} disabled={isLive} />
+            {!isThreadDocked && !imagesPage && !isIncognito && !isLive && (
+              <ChatStartControls
+                scrollerRef={chatScrollRef}
+                onTask={onOpenTasks}
+                onSend={prompt => composerHandleRef.current?.sendWith(prompt, [])}
+              />
+            )}
           </motion.div>
         </div>
       </div>

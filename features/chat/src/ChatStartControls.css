@@ -1,0 +1,105 @@
+/* The shared Luminous kit omits the dictionary ligature. */
+@font-face {
+  font-family: "Chat Starter Dictionary";
+  font-weight: 100 700;
+  font-display: block;
+  src: url("https://fonts.gstatic.com/l/font?kit=daaOSSYgOGmYaRLpq55MPuzv2kUKwTXcoFHm2zCWlB3F1WQIV-w59N4sKG2jyvZBkCK3rH6j&skey=bef131c18897d264&v=v67") format("woff2");
+}
+.chat-start-prompt .chat-start-dictionary { font-family: "Chat Starter Dictionary"; }
+
+.chat-task-switch,
+.chat-start-controls {
+  --starter-ink: #e6e6e6;
+  --starter-hover: rgba(230, 230, 230, .08);
+  --starter-selected: #333537;
+  --starter-outline: rgba(255, 255, 255, .12);
+  color: var(--starter-ink);
+  font: 400 15px/20px "Google Sans Flex", "Google Sans", sans-serif;
+  font-variation-settings: "ROND" 0, "slnt" 0, "wdth" 92, "wght" 400;
+}
+
+.light-theme :is(.chat-task-switch, .chat-start-controls) {
+  --starter-ink: #1f1f1f;
+  --starter-hover: rgba(0, 0, 0, .08);
+  --starter-selected: #fff;
+  --starter-outline: rgba(0, 0, 0, .12);
+}
+
+.chat-task-switch {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  width: max-content;
+  align-self: center;
+  margin-inline: auto;
+  padding: 2px;
+  gap: 1px;
+}
+
+.chat-task-switch button {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  cursor: pointer;
+}
+
+.chat-task-switch button[aria-pressed="true"] {
+  background: var(--starter-selected);
+  box-shadow: 0 0 0 1px var(--starter-outline);
+}
+
+.chat-task-switch button[aria-pressed="false"]:hover,
+.chat-start-row:hover .chat-start-prompt,
+.chat-start-prompt:focus-visible,
+.chat-start-dismiss:hover { background-color: var(--starter-hover); }
+
+.chat-start-controls {
+  position: absolute;
+  inset: calc(100% + 12px) 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  pointer-events: none;
+}
+
+.chat-start-controls button { pointer-events: auto; }
+.chat-start-suggestions { padding-inline: 12px; }
+.chat-start-row { position: relative; }
+.chat-start-prompt,
+.chat-start-dismiss {
+  display: flex;
+  align-items: center;
+  border-radius: 9999px;
+  cursor: pointer;
+}
+
+.chat-start-prompt {
+  width: 100%;
+  min-height: 48px;
+  gap: 8px;
+  padding: 8px 48px 8px 16px;
+  text-align: start;
+  transition: background-color 200ms cubic-bezier(.4, 0, .2, 1);
+}
+.chat-start-prompt > :first-child { flex: none; }
+.chat-start-dismiss {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  justify-content: center;
+  color: inherit;
+}
+@media (hover: hover) {
+  .chat-start-dismiss { opacity: 0; pointer-events: none; }
+  .chat-start-row:is(:hover, :focus-within) .chat-start-dismiss { opacity: 1; pointer-events: auto; }
+}
+@media (max-width: 960px) {
+  .chat-start-controls { inset: auto 0 calc(100% + 16px); flex-direction: column-reverse; gap: 48px; }
+  .chat-start-hero { max-height: var(--chat-start-greeting-room, 100%); }
+}
+@media (max-height: 540px) {
+  .chat-start-suggestions { max-height: 16dvh; overflow-y: auto; pointer-events: auto; }
+}
+.spark-composer-anchor + .chat-task-switch { margin-top: -20px; }

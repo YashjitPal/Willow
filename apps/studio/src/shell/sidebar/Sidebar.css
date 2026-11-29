@@ -1372,3 +1372,90 @@
     line-height: 24px;
   }
 }
+.sidebar-more {
+  margin-inline: 8px;
+  --sidebar-more-ink: #e6e6e6;
+  --sidebar-more-surface: #1f1f1f;
+  --sidebar-more-selected: #171717;
+  --sidebar-more-hover: rgba(230, 230, 230, .08);
+  --sidebar-more-shadow: rgba(0, 0, 0, .28);
+}
+
+.light-theme .sidebar-more {
+  --sidebar-more-ink: #000;
+  --sidebar-more-surface: white;
+  --sidebar-more-selected: #f2f0f0;
+  --sidebar-more-hover: rgba(0, 0, 0, .08);
+  --sidebar-more-shadow: rgba(0, 0, 0, .04);
+}
+
+.sidebar-more-trigger,
+.sidebar-more-menu > button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  color: var(--sidebar-more-ink);
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  cursor: pointer;
+  font: 400 13px/17px "Google Sans Flex", "Google Sans", sans-serif;
+  font-variation-settings: "ROND" 0, "slnt" 0, "wdth" 92, "wght" 400;
+  text-align: start;
+}
+
+.sidebar-more-trigger {
+  height: 32px;
+  padding-inline: 8px;
+  gap: 8px;
+}
+
+.sidebar-more-trigger .sidebar-item-icon-box {
+  display: grid;
+  width: 24px;
+  place-items: center start;
+}
+
+.sidebar-more-trigger[aria-expanded="true"] {
+  background-color: var(--sidebar-more-hover);
+}
+
+@media (hover: hover) {
+  .sidebar-more-trigger[aria-expanded="true"]:hover {
+    background-image: linear-gradient(var(--sidebar-more-hover), var(--sidebar-more-hover));
+  }
+}
+
+.sidebar-more-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(256px, 100vw);
+  max-height: 100dvh;
+  overflow-y: auto;
+  padding: 8px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--sidebar-more-surface);
+  box-shadow: 0 0 20px var(--sidebar-more-shadow);
+  scrollbar-width: thin;
+}
+
+.sidebar-more-menu > button {
+  min-height: 36px;
+  gap: 8px;
+  padding: 8px;
+}
+
+.sidebar-more-menu > button[aria-current="page"] {
+  background: var(--sidebar-more-selected);
+}
+
+.sidebar-more-menu > button:is(:hover, :focus-visible) {
+  background: var(--sidebar-more-hover);
+}
+
+@media (max-width: 960px) {
+  .sidebar-more-trigger { padding-inline: 16px; gap: 12px; }
+  .sidebar-more-menu > button { min-height: 40px; font-size: 17px; line-height: 24px; }
+}

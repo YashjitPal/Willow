@@ -59,10 +59,12 @@ it('keeps Gemini\'s measured row order', () => {
   );
 });
 
-it('derives the menu height from the measured 36px row', () => {
+it('derives menu height from 36px rows or the 40px compact Task rows', () => {
+  assert.match(CHROME(), /const largeMenuRows = taskActions && compact;/);
+  assert.match(CHROME(), /const menuRowHeight = largeMenuRows \? 40 : 36;/);
   assert.match(
     CHROME(),
-    /const menuHeight = menuItems\.length \* 36 \+ 16;/,
+    /const menuHeight = menuItems\.length \* menuRowHeight \+ 16;/,
     'a tabulated height goes wrong the moment a row becomes conditional',
   );
 });

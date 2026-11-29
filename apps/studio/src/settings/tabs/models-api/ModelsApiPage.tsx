@@ -41,6 +41,7 @@ import {
   SPACEXAI_MODELS,
   buildSavedModel,
   getModelPricing,
+  getOpenAIModelOption,
   providerName,
   providerVendor,
   toolPolicyHint,
@@ -573,7 +574,8 @@ export const ModelsApiPage: React.FC<ModelsApiPageProps> = ({ modelConfig, setMo
   };
 
   const managedModelOptions = managingProvider ? PROVIDER_MODEL_OPTIONS[managingProvider] : [];
-  const managedSelectedId = managingProvider ? modelConfig[managingProvider]?.model : undefined;
+  const configuredId = managingProvider ? modelConfig[managingProvider]?.model : undefined;
+  const managedSelectedId = managingProvider === 'openai' ? getOpenAIModelOption(configuredId).id : configuredId;
   const managedSavedModels: any[] = managingProvider ? (modelConfig[managingProvider]?.savedModels || []) : [];
   const isManagedModelSaved = managedSavedModels.some((model) => model.modelId === managedSelectedId);
 

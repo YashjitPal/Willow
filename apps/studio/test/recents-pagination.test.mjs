@@ -69,7 +69,7 @@ it('hides chats a notebook owns from Recents, display-only', () => {
 
   // The header is a promise that there is a section. Gating it on the unfiltered
   // count puts "Recents" back over an empty list once every chat is filed.
-  assert.match(source, /isChatListHydrated && isLocalFolderConnected && sortedChats\.length > 0 &&/,
+  assert.match(source, /\(\(isChatListHydrated && isLocalFolderConnected\) \|\| taskRows\.size > 0\) && sortedChats\.length > 0 &&/,
     'the Recents header is gated on the unfiltered chat count');
 
   // Display-only, both directions:
@@ -164,7 +164,7 @@ it('blanks the thread while a selected chat loads, without moving the composer',
   // 0-duration snap, so flipping it teleports the composer to screen centre.
   // A Gem's zero state docks the composer too, as Gemini's does — and so does a creation
   // tool's gallery (Create image / video / music picked on the zero state).
-  assert.match(source, /const isThreadDocked = hasStarted \|\| showBlankThread \|\| !!activeGem \|\| !!galleryTool;/,
+  assert.match(source, /const composerOverlaysThread = hasStarted \|\| showBlankThread;\s*const isThreadDocked = composerOverlaysThread \|\| !!activeGem \|\| !!galleryTool;/,
     'the composer no longer has a docked signal independent of hasStarted');
   // These two must stay paired or the composer squashes.
   assert.match(source, /layoutDependency=\{isThreadDocked\}/,

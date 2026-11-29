@@ -3,7 +3,7 @@ import React, { useState, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '@nanostores/react';
 import { AUTO_MODEL } from '@willow/ai/models/auto-select';
-import { Routes, Route, useNavigate, useSearchParams, Link, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, useNavigate, useSearchParams, Link, Navigate, useLocation, useNavigationType } from 'react-router-dom';
 import type { ViewType } from '../shell/sidebar/Sidebar';
 import { ShellRouteSync } from './ShellRouteSync';
 import { ShellRequestHandler } from './ShellRequestHandler';
@@ -55,6 +55,7 @@ import { experimentsStore, isExperimentEnabled } from '@willow/core/experiments-
 import { collectSavedModelsInCatalogOrder, liveModelId, migrateRetiredSavedModels, migrateSelectedModelId } from '@willow/core/model-catalog';
 import { isDesktopApp } from '@willow/core/desktop-bridge';
 import { useThemeMode } from '@willow/core/theme-mode';
+import { ComposerModeGlow } from '../shell/ComposerModeGlow';
 import { PROFILE_SCHEMA_VERSION, createDefaultProviderProfiles, normalizeProviderProfileState } from '@willow/ai/providers/profiles';
 import { CHROME_NATIVE_TRANSCRIPTION_MODEL } from '@willow/ai/transcription';
 import {
@@ -111,6 +112,8 @@ const SparkPetsHost = React.lazy(() => import('@willow/spark/pets/SparkPetsHost'
 const GemsView = React.lazy(() => import('@willow/gems/GemsView'));
 const LibraryPage = React.lazy(() => import('@willow/chat/library-page/LibraryPage'));
 const ScheduledPage = React.lazy(() => import('@willow/spark/scheduled/ScheduledPage'));
+const loadTasksPage = () => import('@willow/tasks/TasksPage');
+const TasksPage = React.lazy(loadTasksPage);
 const AppDownloadPage = React.lazy(() => import('../download/AppDownloadPage'));
 const AllNotebooksPage = React.lazy(() =>
   import('@willow/notebooks/AllNotebooksPage').then((m) => ({ default: m.AllNotebooksPage })),
@@ -703,6 +706,7 @@ const App: React.FC = () => {
    * Settings > Labs. The Sidebar hides their rows off the same flags; these
    * gates are what stop `/design` and `/?view=agents` being reachable anyway.
    */
+  const navigationType = useNavigationType();
   const experiments = useStore(experimentsStore);
   const isDesignEnabled = experiments['design-surface'];
   const isAgentsEnabled = experiments['agents-surface'];
@@ -734,6 +738,7 @@ const App: React.FC = () => {
     if (location.pathname.startsWith('/gems')) return 'gems';
     if (isLibraryPath(location.pathname)) return 'library';
     if (location.pathname === '/scheduled') return 'scheduled';
+    if (/^\/tasks(?:\/|$)/.test(location.pathname)) return 'tasks';
     if (isDownloadPath(location.pathname)) return 'download';
     if (location.pathname === '/usage') return 'usage';
     if (location.pathname === '/gemini-spark' || location.pathname === '/spark-settings') return 'gemini-spark';
@@ -774,7 +779,7 @@ const App: React.FC = () => {
   const commitView = React.useCallback((next: ViewType) => {
     // Assigned rather than only set, so a navigation to anywhere else clears a
     // flag a previous home-bound change left behind.
-    silentHomeArrivalRef.current = next === 'home';
+    silentHomeArrivalRef.current = next === 'home' || next === 'tasks';
     startViewTransition(() => setCurrentView(next));
   }, []);
   /*
@@ -890,7 +895,7 @@ const App: React.FC = () => {
         ] as Array<{ id: string; name: string; thinkingLevel: number; thinkingLabel?: string; effortLabel?: string; modelId: string }>
     },
     openai: {
-        model: 'gpt-6-sol',
+        model: 'gpt-6.2-sol',
         thinkingLevel: 2,
         baseUrl: 'https://api.openai.com/v1',
         savedModels: [] as Array<{ id: string; name: string; thinkingLevel: number; thinkingLabel?: string; effortLabel?: string; modelId: string }>
@@ -1215,6 +1220,7 @@ const App: React.FC = () => {
     }
   }, [searchParams]);
   const [chatResetKey, setChatResetKey] = useState(0);
+  const [taskReturnKey, setTaskReturnKey] = useState<number | null>(null);
   const [hasActiveChat, setHasActiveChat] = useState(false);
   const [isIncognito, setIsIncognito] = useState(false);
 
@@ -1339,7 +1345,7 @@ const App: React.FC = () => {
     viewChangeIntentRef.current = view;
     // Before the first `startTopLoading` below, which would otherwise raise the
     // bar for a home-bound change a beat before `commitView` could silence it.
-    silentHomeArrivalRef.current = view === 'home';
+    silentHomeArrivalRef.current = view === 'home' || view === 'tasks';
     startTopLoading('studio-view');
     if (currentView === 'agents' && view !== 'agents') {
       const flushDraft = agentBuilderDraftFlush.get();
@@ -1366,6 +1372,7 @@ const App: React.FC = () => {
     else if (view === 'gems') navigate('/gems');
     else if (view === 'library') navigate('/library');
     else if (view === 'scheduled') navigate('/scheduled');
+    else if (view === 'tasks') navigate('/tasks', { state: { fromChat: currentView === 'home' && studioExperience === 'chat' && studioMode === 'chat' } });
     else if (view === 'download') navigate('/app/download');
     else if (view === 'notebooks') navigate('/notebooks/view');
     else if (view === 'notebook-create') navigate('/notebooks/create');
@@ -1394,6 +1401,7 @@ const App: React.FC = () => {
       location.pathname.startsWith('/gems/') ||
       location.pathname.startsWith('/gem/') ||
       isLibraryPath(location.pathname) ||
+      /^\/tasks(?:\/|$)/.test(location.pathname) ||
       isDownloadPath(location.pathname) ||
       location.pathname === '/usage' ||
       location.pathname === '/gemini-spark' ||
@@ -1405,7 +1413,7 @@ const App: React.FC = () => {
     }
     commitView(view);
     return true;
-  }, [commitView, currentView, finishTopLoading, isAgentsEnabled, isDesignEnabled, isOldLibraryEnabled, isProjectsPanelEnabled, isWaifuEnabled, navigate, searchParams, startTopLoading, location.pathname]);
+  }, [commitView, currentView, finishTopLoading, isAgentsEnabled, isDesignEnabled, isOldLibraryEnabled, isProjectsPanelEnabled, isWaifuEnabled, navigate, searchParams, startTopLoading, location.pathname, studioExperience, studioMode]);
 
   /*
    * Reopening a Code chat, from anywhere.
@@ -1548,6 +1556,7 @@ const App: React.FC = () => {
         (intent === 'gems' && location.pathname.startsWith('/gems')) ||
         (intent === 'library' && isLibraryPath(location.pathname)) ||
         (intent === 'scheduled' && location.pathname === '/scheduled') ||
+        (intent === 'tasks' && /^\/tasks(?:\/|$)/.test(location.pathname)) ||
         (intent === 'download' && isDownloadPath(location.pathname)) ||
         (intent === 'usage' && location.pathname === '/usage') ||
         (intent === 'gemini-spark' && (location.pathname === '/gemini-spark' || location.pathname === '/spark-settings')) ||
@@ -1616,6 +1625,8 @@ const App: React.FC = () => {
       if (currentView !== 'library') {
         commitView('library');
       }
+    } else if (/^\/tasks(?:\/|$)/.test(location.pathname)) {
+      if (currentView !== 'tasks') commitView('tasks');
     } else if (location.pathname === '/scheduled') {
       if (currentView !== 'scheduled') {
         commitView('scheduled');
@@ -1656,6 +1667,7 @@ const App: React.FC = () => {
       currentView === 'gems' ||
       currentView === 'library' ||
       currentView === 'scheduled' ||
+      currentView === 'tasks' ||
       currentView === 'download' ||
       currentView === 'usage' ||
       currentView === 'gemini-spark' ||
@@ -1746,7 +1758,7 @@ const App: React.FC = () => {
    * never completed cannot leave the bar muted for the next navigation.
    */
   React.useEffect(() => {
-    if (currentView !== 'home') {
+    if (currentView !== 'home' && currentView !== 'tasks') {
       silentHomeArrivalRef.current = false;
       return;
     }
@@ -1791,6 +1803,7 @@ const App: React.FC = () => {
       if (cancelled) return;
       void loadNotebookPage();
       void loadComposer();
+      void loadTasksPage().catch(() => { /* Navigation can retry an idle fetch. */ });
     };
 
     const idle = window.requestIdleCallback;
@@ -1970,6 +1983,29 @@ const App: React.FC = () => {
       navigate: (to) => navigate(to),
     });
   };
+  const chatOpenedFromTask = taskReturnKey === chatResetKey;
+  const switchingToTasks = location.pathname === '/tasks' && location.state?.fromChat === true;
+  const chatFromTask = chatOpenedFromTask && shellTab === 'chat' && !isIncognito
+    && (location.state?.fromTask === true || switchingToTasks);
+  const chatView = (
+    <ChatView
+      key={chatResetKey}
+      fromTask={chatFromTask}
+      modelConfig={modelConfig}
+      selectedModelId={selectedModelId}
+      setSelectedModelId={setSelectedModelId}
+      isAuthenticated={!!user}
+      onAuthRequired={openModelSettings}
+      onOpenDriveSettings={openDriveSettings}
+      isIncognito={isIncognito}
+      onChatStartedChange={setHasActiveChat}
+      isSidebarCollapsed={isSidebarCollapsed}
+      onCollapseSidebar={() => setIsSidebarCollapsed(true)}
+      onNewChat={handleNewChat}
+      onOpenTasks={() => { void handleViewChange('tasks'); }}
+      workspaceColor={workspaceColor}
+    />
+  );
   const mainAppShell = (
     <>
       {/*
@@ -2057,6 +2093,13 @@ const App: React.FC = () => {
         onSignInClick={() => setIsAuthModalOpen(true)}
         isGemsEditor={/^\/gems\/(create|edit\/)/.test(location.pathname)}
       >
+        {/* A cold Tasks import suspends into this already-mounted boundary so the
+            view transition can keep the outgoing composer on screen. */}
+        <Suspense fallback={null}>
+        {(currentView === 'tasks' || chatFromTask) && (
+          <ComposerModeGlow workspaceColor={workspaceColor} mode={chatFromTask ? 'chat' : 'task'}
+            fromChat={navigationType === 'PUSH' && location.state?.fromChat === true} />
+        )}
         {/*
           * Code and Design sit outside the view switch below, so a turn still running
           * when the user moves elsewhere keeps its screen mounted, hidden, until it settles.
@@ -2102,11 +2145,15 @@ const App: React.FC = () => {
                 </StudioLoadingFallback>
               }>
                 <SparkWorkspace
+                  onOpenChat={() => { void handleStudioExperienceChange('chat'); }}
                   modelConfig={modelConfig}
                   selectedModelId={selectedModelId}
                   setSelectedModelId={setSelectedModelId}
                 />
               </Suspense>
+            ) : tab === 'chat' && chatOpenedFromTask ? (
+              // The outer transition holds Tasks on screen through Chat's first import.
+              chatView
             ) : tab === 'chat' ? (
               /*
                * ChatView is the first thing the user lands on, and its chunk is
@@ -2121,21 +2168,7 @@ const App: React.FC = () => {
                   <div className="h-full w-full" />
                 </StudioLoadingFallback>
               }>
-                <ChatView
-                  key={chatResetKey}
-                  modelConfig={modelConfig}
-                  selectedModelId={selectedModelId}
-                  setSelectedModelId={setSelectedModelId}
-                  isAuthenticated={!!user}
-                  onAuthRequired={openModelSettings}
-                  onOpenDriveSettings={openDriveSettings}
-                  isIncognito={isIncognito}
-                  onChatStartedChange={setHasActiveChat}
-                  isSidebarCollapsed={isSidebarCollapsed}
-                  onCollapseSidebar={() => setIsSidebarCollapsed(true)}
-                  onNewChat={handleNewChat}
-                  workspaceColor={workspaceColor}
-                />
+                {chatView}
               </Suspense>
             ) : tab === 'media' ? (
               <Suspense fallback={
@@ -2318,6 +2351,12 @@ const App: React.FC = () => {
               chatHref={(chatId) => shellPathFor({ surface: 'chat', chatId })}
             />
           </Suspense>
+        ) : currentView === 'tasks' ? (
+          <TasksPage modelConfig={modelConfig} selectedModelId={selectedModelId} setSelectedModelId={setSelectedModelId} onChat={() => {
+            setTaskReturnKey(chatResetKey + 1);
+            handleNewChat();
+            navigate('/app', { state: { fromTask: true } });
+          }} onOpenSettings={openModelSettings} />
         ) : currentView === 'scheduled' ? (
           <Suspense fallback={<StudioLoadingFallback reason="scheduled-suspense" onStart={startTopLoading} onFinish={finishTopLoading}><div className="h-full w-full" /></StudioLoadingFallback>}>
             <ScheduledPage modelConfig={modelConfig} />
@@ -2425,6 +2464,7 @@ const App: React.FC = () => {
             <ProjectsPage onOpenDriveSettings={openDriveSettings} />
           </Suspense>
         )}
+        </Suspense>
       </StudioLayout>
     </>
   );
@@ -2556,6 +2596,7 @@ const App: React.FC = () => {
           <Route path="/library" element={null} />
           <Route path="/library/documents" element={null} />
           <Route path="/scheduled" element={null} />
+          <Route path="/tasks/*" element={null} />
            <Route path="/usage" element={null} />
            <Route path="/gemini-spark" element={null} />
            <Route path="/spark-settings" element={null} />

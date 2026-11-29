@@ -429,11 +429,19 @@ export function makeCursorAgentSdkRunner(
             return callbackChain;
           };
 
-          const startRun = () =>
+          const startRun = (extraOptions?: Pick<SendOptions, "local">) =>
             Effect.tryPromise({
               try: () =>
                 agent.send(sendInput.message, {
                   ...sendInput.options,
+                  ...(extraOptions?.local === undefined
+                    ? {}
+                    : {
+                        local: {
+                          ...sendInput.options?.local,
+                          ...extraOptions.local,
+                        },
+                      }),
                   onDelta: async ({ update }) => {
                     if (!callbacksReady) {
                       pendingUpdates.push(update);
@@ -451,25 +459,38 @@ export function makeCursorAgentSdkRunner(
                 Effect.gen(function* () {
                   abandonedRunRecoveryAvailable = false;
                   const latestRun = yield* Effect.tryPromise({
-                    try: () => Agent.listRuns(agent.agentId, { ...runOptions, limit: 1 }),
+                    try: async () => {
+                      let cursor: string | undefined;
+                      let active: Awaited<ReturnType<typeof Agent.listRuns>>["items"][number] | undefined;
+                      do {
+                        const page = await Agent.listRuns(agent.agentId, {
+                          ...runOptions,
+                          ...(cursor === undefined ? {} : { cursor }),
+                        });
+                        for (const item of page.items) {
+                          if (item.status === "running") {
+                            active = item;
+                          }
+                        }
+                        cursor = page.nextCursor;
+                      } while (cursor !== undefined);
+                      return active;
+                    },
                     catch: (cause) => runnerError(cause, "agent.listRuns"),
                   });
-                  const activeRun = latestRun.items.find(
-                    (candidate) => candidate.status === "running",
-                  );
-                  if (activeRun === undefined) {
-                    return yield* error;
+                  if (latestRun === undefined) {
+                    return yield* startRun({ local: { force: true } });
                   }
                   yield* log({
                     direction: "outgoing",
                     stage: "decoded",
-                    payload: { type: "run.cancel", runId: activeRun.id },
+                    payload: { type: "run.cancel", runId: latestRun.id },
                   });
                   yield* Effect.tryPromise({
-                    try: () => Agent.cancelRun(activeRun.id, runOptions),
+                    try: () => Agent.cancelRun(latestRun.id, runOptions),
                     catch: (cause) => runnerError(cause, "agent.cancelRun"),
                   });
-                  return yield* startRun();
+                  return yield* startRun({ local: { force: true } });
                 }),
             ),
           );

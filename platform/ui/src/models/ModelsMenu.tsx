@@ -35,6 +35,7 @@ import {
 import {
   getModelGroupKey,
   getThinkingEffortLabel,
+  isGpt62Astra,
   ModelEffortRecord,
   modelSupportsNoThinking,
   sortModelEfforts,
@@ -425,6 +426,7 @@ export const ModelsMenu: React.FC<{
     const base = group.variants[0];
     const provider = String(base.provider || '').toLowerCase();
     const modelId = String(base.modelId || base.id || base.name || '').toLowerCase();
+    const astra = isGpt62Astra(modelId);
 
     const is38LiveFamily = group.variants.some((v) => {
       const mid = String(v.modelId || v.id || v.name || '').toLowerCase();
@@ -490,9 +492,12 @@ export const ModelsMenu: React.FC<{
     // Custom profiles can declare their own effort roster. Respect it before
     // falling back to Willow's provider defaults so a model with 2 or 7 levels
     // does not get an invented menu with the wrong wire values.
-    if (Array.isArray((base as any).reasoningEfforts) && (base as any).reasoningEfforts.length > 0) {
-      return [...(base as any).reasoningEfforts]
-        .filter((effort: any) => Number.isFinite(Number(effort.level)))
+    const customEfforts = Array.isArray(base.reasoningEfforts)
+      ? base.reasoningEfforts.filter((effort) => Number.isFinite(Number(effort.level))
+        && (!astra || (Number(effort.level) > 0 && effort.value !== 'none')))
+      : [];
+    if (customEfforts.length > 0) {
+      return customEfforts
         .sort((a: any, b: any) => Number(a.level) - Number(b.level))
         .map((effort: any) => ({
           ...base,
@@ -503,7 +508,7 @@ export const ModelsMenu: React.FC<{
         }));
     }
 
-    if ((base as any).maxLevels === 0) {
+    if (base.maxLevels === 0 && !astra) {
       const noneLabel = (base as any).noneLabel || 'None';
       return [
         {
@@ -587,9 +592,11 @@ export const ModelsMenu: React.FC<{
   ) || groupedModels[0];
 
   const selectedEfforts = getEffortsForGroup(selectedGroup);
-  const currentEffortLevel = selectedId?.includes('::effort-')
+  const storedEffortLevel = selectedId?.includes('::effort-')
     ? Number(selectedId.split('::effort-')[1])
     : (selectedGroup?.variants[0] as any)?.thinkingLevel;
+  const base = selectedGroup?.variants[0];
+  const currentEffortLevel = storedEffortLevel === 0 && isGpt62Astra(base?.modelId || base?.id) ? 1 : storedEffortLevel;
 
   // Falling back to level 3 keeps the previous default. `> 0` on the last
   // fallback stops a freshly added level-0 entry from being reported as the

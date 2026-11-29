@@ -22,6 +22,7 @@ const hook = read('features/chat/src/scroll-to-bottom.ts');
 const fab = read('features/chat/src/ScrollToBottomFab.tsx');
 const css = stripComments(read('features/chat/src/ScrollToBottomFab.css'));
 const chat = read('features/chat/src/ChatView.tsx');
+const composerCss = read('features/chat/src/composer/Composer.css');
 const spark = read('features/spark/src/SparkTaskDetail.tsx');
 const sparkCss = stripComments(read('features/spark/src/SparkTaskDetail.css'));
 const { contentBelowView, SCROLL_TO_BOTTOM_THRESHOLD } = await importTs(path.join(ROOT, 'features/chat/src/scroll-to-bottom.ts'));
@@ -110,8 +111,15 @@ describe('where it is used', () => {
   it('is in Chat’s docked composer, measured to the newest message’s content', () => {
     assert.match(chat, /import \{ ScrollToBottomFab \} from '\.\/ScrollToBottomFab';\s*import \{ useScrollToBottom \} from '\.\/scroll-to-bottom';/);
     assert.match(chat, /const el = \(last\.role === 'assistant' \? lastAssistantContentRef\.current : null\) \?\? messageRefs\.current\[last\.id\];/);
-    assert.match(chat, /useScrollToBottom\(\{\s*scrollerRef: chatScrollRef,\s*contentBottom: threadContentBottom,\s*empty: !hasStarted,\s*replying: isGenerating \|\| isResponseRevealing \|\| isLive,\s*\}\);/);
+    assert.match(chat, /useScrollToBottom\(\{\s*scrollerRef: chatScrollRef,\s*contentBottom: threadContentBottom,\s*bottomInset: composerInset,\s*empty: !hasStarted,\s*replying: isGenerating \|\| isResponseRevealing \|\| isLive,\s*\}\);/);
     assert.match(chat, /\{isThreadDocked && !imagesPage && \(\s*<ScrollToBottomFab visible=\{backToBottom\.visible\} onClick=\{backToBottom\.scrollToBottom\} \/>\s*\)\}\s*<InputBar/);
+  });
+
+  it('fades the thread beneath the composer and reserves its measured height at the end', () => {
+    const overlay = rule(composerCss, '.willow-chat-composer-overlay');
+    assert.match(overlay, /transparent 0%,\s*color-mix\(in srgb, var\(--studio-surface\) 75%, transparent\) 50%,\s*color-mix\(in srgb, var\(--studio-surface\) 96%, transparent\) 75%,\s*var\(--studio-surface\) 100%/);
+    assert.match(overlay, /pointer-events: none/);
+    assert.match(rule(composerCss, '.willow-chat-thread-scroller'), /padding-bottom: var\(--chat-footer-height, 0px\)/);
   });
 
   it('is in Spark’s follow-up composer, ahead of the box so Shift+Tab reaches it', () => {

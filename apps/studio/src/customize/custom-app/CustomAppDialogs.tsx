@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useStore } from '@nanostores/react';
 import { mcpServers } from '@willow/ai/mcp/mcp-store';
 import { useAuth } from '@willow/auth/AuthContext';
+import { MaterialLinearProgress } from '@willow/ui/MaterialLinearProgress';
 import { LmIcon } from './LmIcon';
 import {
   CUSTOM_APP_REDIRECT,
@@ -139,14 +140,6 @@ const OutlinedField: React.FC<{
     />
     {suffix ? <div className="cad-field-suffix">{suffix}</div> : null}
     <span aria-hidden="true" className="cad-field-outline" />
-  </div>
-);
-
-/** `mat-progress-bar` in indeterminate mode, as gem-dialog shows it above its buttons while one works. */
-const Progress: React.FC = () => (
-  <div className="cad-progress" role="progressbar" aria-label="Loading">
-    <div className="cad-progress-bar cad-progress-bar--primary"><span className="cad-progress-inner" /></div>
-    <div className="cad-progress-bar cad-progress-bar--secondary"><span className="cad-progress-inner" /></div>
   </div>
 );
 
@@ -380,7 +373,7 @@ const ConsentDialog: React.FC<{
         </div>
       </div>
       <div className="cad-gem-actions">
-        {busy ? <Progress /> : null}
+        {busy ? <MaterialLinearProgress className="cad-progress" label="Loading" /> : null}
         <button type="button" className="cad-button cad-button--text" disabled={busy} onClick={onCancel}>
           <span className="cad-body-m">Cancel</span>
         </button>
@@ -456,7 +449,7 @@ const ReviewDialog: React.FC<{
         </div>
       </div>
       <div className="cad-gem-actions">
-        {busy ? <Progress /> : null}
+        {busy ? <MaterialLinearProgress className="cad-progress" label="Loading" /> : null}
         <button type="button" className="cad-button cad-button--text" disabled={busy} onClick={onCancel}>
           <span className="cad-body-m">Cancel</span>
         </button>

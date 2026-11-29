@@ -151,6 +151,7 @@ import { ConnectedAppsPage, SchedulesPage, SkillsPage } from './SparkCustomisePa
 import './SparkWorkspace.css';
 
 interface SparkWorkspaceProps {
+  onOpenChat?: () => void;
   backgroundOnly?: boolean;
   modelConfig?: any;
   selectedModelId?: string;
@@ -482,6 +483,7 @@ const KEPT_PAGE_STYLE: React.CSSProperties = {
 const SHOWN_PAGE_STYLE: React.CSSProperties = { display: 'contents' };
 
 export const SparkWorkspace: React.FC<SparkWorkspaceProps> = ({
+  onOpenChat,
   backgroundOnly = false,
   modelConfig,
   selectedModelId = '',
@@ -2672,6 +2674,7 @@ export const SparkWorkspace: React.FC<SparkWorkspaceProps> = ({
 
   return withBots(
     <SparkHome
+      onOpenChat={onOpenChat}
       tasks={orderedTasks.slice(0, 3)}
       onSubmitTask={createTask}
       onOpenTask={goToSparkTask}

@@ -311,74 +311,10 @@
   border-color: var(--cad-surface-dim);
 }
 
-/* `mat-progress-bar`, indeterminate: MDC's two bars over a 4px track. */
 .cad-progress {
-  position: relative;
   flex: 0 0 100%;
-  height: 4px;
-  overflow: hidden;
   background: var(--cad-progress-track);
-}
-
-.cad-progress-bar {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 100%;
-  transform-origin: top left;
-}
-
-.cad-progress-inner {
-  position: absolute;
-  inset: 0;
-  display: block;
-  background: var(--cad-primary);
-}
-
-.cad-progress-bar--primary {
-  left: -145.166611%;
-  animation: cad-progress-primary-translate 2s infinite linear;
-}
-
-.cad-progress-bar--primary .cad-progress-inner {
-  animation: cad-progress-primary-scale 2s infinite linear;
-}
-
-.cad-progress-bar--secondary {
-  left: -54.888891%;
-  animation: cad-progress-secondary-translate 2s infinite linear;
-}
-
-.cad-progress-bar--secondary .cad-progress-inner {
-  animation: cad-progress-secondary-scale 2s infinite linear;
-}
-
-@keyframes cad-progress-primary-translate {
-  0% { transform: translateX(0); }
-  20% { animation-timing-function: cubic-bezier(0.5, 0, 0.701732, 0.495819); transform: translateX(0); }
-  59.15% { animation-timing-function: cubic-bezier(0.302435, 0.381352, 0.55, 0.956352); transform: translateX(83.67142%); }
-  100% { transform: translateX(200.611057%); }
-}
-
-@keyframes cad-progress-primary-scale {
-  0% { transform: scaleX(0.08); }
-  36.65% { animation-timing-function: cubic-bezier(0.334731, 0.12482, 0.785844, 1); transform: scaleX(0.08); }
-  69.15% { animation-timing-function: cubic-bezier(0.06, 0.11, 0.6, 1); transform: scaleX(0.661479); }
-  100% { transform: scaleX(0.08); }
-}
-
-@keyframes cad-progress-secondary-translate {
-  0% { animation-timing-function: cubic-bezier(0.15, 0, 0.515058, 0.409685); transform: translateX(0); }
-  25% { animation-timing-function: cubic-bezier(0.31033, 0.284058, 0.8, 0.733712); transform: translateX(37.651913%); }
-  48.35% { animation-timing-function: cubic-bezier(0.4, 0.627035, 0.6, 0.902026); transform: translateX(84.386165%); }
-  100% { transform: translateX(160.277782%); }
-}
-
-@keyframes cad-progress-secondary-scale {
-  0% { animation-timing-function: cubic-bezier(0.205028, 0.057051, 0.57661, 0.453971); transform: scaleX(0.08); }
-  19.15% { animation-timing-function: cubic-bezier(0.152313, 0.196432, 0.648374, 1.004315); transform: scaleX(0.457104); }
-  44.15% { animation-timing-function: cubic-bezier(0.257759, -0.003163, 0.211762, 1.38179); transform: scaleX(0.72796); }
-  100% { transform: scaleX(0.08); }
+  color: var(--cad-primary);
 }
 
 /* ── Connect to an MCP server ────────────────────────────────────────── */
@@ -978,9 +914,8 @@
     transition-duration: 1ms;
   }
 
-  .cad-progress-bar,
-  .cad-progress-inner {
-    animation-duration: 6s;
+  .cad-progress.willow-linear-progress {
+    --willow-progress-duration: 6s;
   }
 }
 

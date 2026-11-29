@@ -45,6 +45,38 @@ it('keeps embedding and image models out of the text catalog', () => {
   assert.equal(catalog.getModelCategory({ id: 'image', modelId: 'gpt-image-2', name: 'GPT Image 2' }), 'image');
 });
 
+it('offers GPT 6.2 chat models and resolves a retired Add Model selection to Sol', async () => {
+  const { PROVIDER_MODEL_OPTIONS, getOpenAIModelOption, buildSavedModel } = await importTs(CATALOG_SOURCE);
+  const options = PROVIDER_MODEL_OPTIONS.openai;
+  assert.deepEqual(options.filter((option) => catalog.isChatCapableModel(option)).map((option) => option.id), [
+    'gpt-6.2-sol', 'gpt-6.2-astra',
+  ]);
+  for (const [modelId, name] of [
+    ['gpt-6.2-sol', 'GPT 6.2 Sol'],
+    ['gpt-6.2-astra', 'GPT 6.2 Astra'],
+    ['gpt-image-2', 'GPT Image 2'],
+  ]) {
+    const option = getOpenAIModelOption(modelId);
+    const saved = buildSavedModel('openai', option.id);
+    assert.equal(saved.modelId, modelId);
+    assert.equal(saved.name, name);
+  }
+  for (const previous of ['gpt-6-sol', 'gpt-6-astra', 'gpt-6-luna', undefined]) {
+    assert.equal(getOpenAIModelOption(previous).id, 'gpt-6.2-sol');
+  }
+});
+
+it('starts GPT 6.2 Astra at Low even for a renamed preset previously saved at None', async () => {
+  const efforts = await importTs(path.join(repoRoot, 'platform/ai/src/models/efforts.ts'));
+  const preset = { id: 'saved', modelId: 'gpt-6.2-astra', name: 'My model', provider: 'OpenAI', thinkingLevel: 0 };
+  assert.equal(efforts.modelSupportsNoThinking(preset), false);
+  assert.equal(efforts.isNonThinkingEffort(preset), false);
+  assert.equal(efforts.getThinkingEffortLabel(preset), 'Low');
+  const sol = { ...preset, modelId: 'gpt-6.2-sol' };
+  assert.equal(efforts.modelSupportsNoThinking(sol), true);
+  assert.equal(efforts.getThinkingEffortLabel(sol), 'None');
+});
+
 it('extracts only catalog metadata for disk sync and preserves secrets when merging it back', () => {
   const current = {
     gemini: { apiKey: 'must-stay-in-browser', savedModels: [model('gemini', 'old', 'old', 'Old')] },

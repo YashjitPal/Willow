@@ -336,13 +336,13 @@ test('the Rename pill is disabled at open and while the field is empty', () => {
     sidebarCode,
     /const isRenameUnchanged = !editValue\.trim\(\) \|\| editValue === renameBaseName;/,
   );
-  assert.match(sidebarCode, /const renameBaseName = editingChatId \? chatDisplayName\(editingChatId\) : '';/);
+  assert.match(sidebarCode, /const renameBaseName = editingChatId \? taskRows\.get\(editingChatId\)\?\.title \?\? chatDisplayName\(editingChatId\) : '';/);
 });
 
 test('the rename field is prefilled with the current name', () => {
   // Measured selection {start: 29, end: 29} on a 29-char title: caret at the
   // end, nothing selected. A prefilled autoFocus input gives exactly that.
-  assert.match(sidebarCode, /setEditValue\(chatDisplayName\(chat\)\)/);
+  assert.match(sidebarCode, /setEditValue\(taskRows\.get\(chat\)\?\.title \?\? chatDisplayName\(chat\)\)/);
   assert.match(dialogCode, /autoFocus/);
   assert.doesNotMatch(dialogCode, /\.select\(\)/, 'Gemini does not select-all on open');
 });
@@ -423,5 +423,5 @@ test('the row trigger keeps its measured 24x24 button and ripple-only hover', ()
 test('the renaming row stays mounted even when windowed out', () => {
   // The dialog is a portal so it would survive, but the row re-sorts to the top
   // the moment the rename lands and must not be missing when it does.
-  assert.match(sidebarCode, /\[editingChatId,\s*menuActiveChat,\s*activeChatId\]/);
+  assert.match(sidebarCode, /\[editingChatId,\s*menuActiveChat,\s*activeChatId,\s*taskRows\.has\(pathname\) \? pathname : null\]/);
 });

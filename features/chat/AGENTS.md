@@ -406,6 +406,12 @@ own `InputBar` and its own greeting.
 
 ### The greeting hangs off the composer, not off the page
 
+On an ordinary new chat, `ChatStartControls` anchors to the same composer. On desktop
+the Chat/Task switch sits 12px below the box and suggested prompts start another
+24px below the switch. At compact widths the switch sits 16px above the box and
+the suggestions end 48px above the switch. Choosing a row sends its full prompt.
+Task opens Willow's Spark home; its Chat pill returns to the chat experience.
+
 `PinnedChatGreeting` (exported from `MediaHome`) renders **inside** the
 composer's `motion.div`, `absolute bottom-full` with a 40px margin. That is
 deliberate and it is the only construction that reproduces Gemini, so do not
@@ -968,6 +974,12 @@ Recorded at 1536, 800 and 390 wide by `tools/scratch/gemini-sent-image.cjs`; Wil
 `willow-sent-image.cjs`, which matches every box.
 
 ## Scroll to bottom
+
+The conversation scroller extends to the bottom of the chat column. The floating
+footer paints Gemini's surface gradient across its height (0%, 75%, 96%, 100%
+opacity at 0%, 50%, 75%, 100%). Its measured height supplies the scroller's end
+padding and is excluded from the visible height used for turn anchoring and the
+scroll-to-bottom arrow.
 
 Gemini's `back-to-bottom-fab` is the round arrow over the composer when a chat is scrolled up.
 `scroll-to-bottom.ts` follows the rule in Gemini's own service, read out of its bundle:

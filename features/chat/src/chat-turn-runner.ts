@@ -239,15 +239,6 @@ export const runChatTurn = async (
   deps: ChatTurnRunnerDeps,
 ): Promise<void> => {
   const { options } = deps;
-  record.isConnected = false;
-
-  const markConnected = () => {
-    if (!record.isConnected) {
-      record.isConnected = true;
-      record.connectedAt = Date.now();
-      record.listener?.onPhase(record);
-    }
-  };
 
   const thinkTimer = setInterval(() => {
     if (!record.isThinking) return;
@@ -343,10 +334,10 @@ export const runChatTurn = async (
     record.canvasRefs = undefined;
     record.media = undefined;
     record.research = undefined;
-    record.isConnected = false;
-    record.connectedAt = undefined;
+    record.connectingApp = undefined;
     record.phase = 'thinking';
     record.isThinking = true;
+    record.thinkSeconds = 0;
     record.thinkStartedAt = Date.now();
     runCanvasTool = makeCanvasExecutor();
     runMediaTool = makeMediaExecutor();
@@ -404,28 +395,26 @@ export const runChatTurn = async (
     },
     (token: string) => {
       if (!isCurrent(record, deps)) return;
-      markConnected();
-      if (record.isThinking) {
+      if (record.isThinking && token.trim()) {
         record.thinkSeconds = Math.max(1, Math.ceil((Date.now() - record.thinkStartedAt) / 1000));
         stopThinking();
+        record.phase = 'responding';
+        record.listener?.onPhase(record);
       }
       record.content += token;
       record.listener?.onText(record.content);
       void checkpoint(record, deps);
     },
-    () => {
-      if (!isCurrent(record, deps)) return;
-      markConnected();
-    },
+    () => {},
     deps.systemPrompt,
     (phase: StreamPhase) => {
       if (!isCurrent(record, deps)) return;
-      if (phase !== 'thinking') markConnected();
+      // A provider can announce a reply before sending any visible text.
+      if (phase === 'responding' && record.isThinking) return;
       record.phase = phase;
       record.listener?.onPhase(record);
     },
     async (name: string, args: any) => {
-      markConnected();
       /*
        * Canvas first, and gated on the executor rather than on the name.
        *
@@ -543,7 +532,6 @@ export const runChatTurn = async (
     },
     (thoughtChunk: string) => {
       if (!isCurrent(record, deps)) return;
-      markConnected();
       record.thinkingText += thoughtChunk;
       record.listener?.onThinking(record);
     },
@@ -569,7 +557,14 @@ export const runChatTurn = async (
         // Some SDKs swallow the abort and return normally, so a clean return is
         // not proof the turn ran to completion.
         record.wasStopped = record.abort.signal.aborted;
-        record.finalContent = record.content;
+        if (hasSavedMessageContent(record)) {
+          record.finalContent = record.content;
+        } else {
+          // A tool can run successfully without making a card. Replaying it could repeat its effects.
+          record.isError = true;
+          record.errorDetail = `${options.model} finished without an answer or a visible tool result.`;
+          record.finalContent = friendlyChatErrorFor(record.historyBefore);
+        }
         break;
       } catch (error: any) {
         if (record.abort.signal.aborted || isAbortError(error)) throw error;

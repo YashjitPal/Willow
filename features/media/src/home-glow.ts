@@ -64,6 +64,22 @@ import {
 
 export type { WorkspaceColorName };
 
+// Gemini's two Task stops, measured against its blue Chat glow in each theme.
+// Carry their OKLCh deltas to the actual Chat accent at this viewport.
+export function taskGlowColors(color: string | null | undefined, light: boolean, compact: boolean) {
+  const chat = light ? homeGlowAccentLight(color) : compact ? homeGlowMobileAccent(color) : homeGlowDesktopAccent(color);
+  const reference = rgbToOklch(hexToRgb(light ? '#9dd2ff' : '#1f3b9b'));
+  const [r, g, b] = chat.match(/\d+/g)!.map(channel => Number(channel) / 255);
+  const [l, c, h] = rgbToOklch([r, g, b]);
+  const stop = (hex: string) => {
+    const target = rgbToOklch(hexToRgb(hex));
+    const rgb = oklchToRgb([Math.min(1, Math.max(0, l + target[0] - reference[0])),
+      Math.max(0, c + target[1] - reference[1]), (h + target[2] - reference[2] + 360) % 360]);
+    return `rgb(${rgb.map(channel => Math.round(channel * 255)).join(', ')})`;
+  };
+  return { '--tasks-chat-start': chat, '--tasks-base': stop(light ? '#3186ff' : '#3d2898'), '--tasks-mid': stop('#5259fd') };
+}
+
 /** Gemini's `--lumi-sys-color--surface-accent`, dark theme. */
 export const GEMINI_GLOW_ACCENT_HEX = '#14204f';
 

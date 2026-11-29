@@ -27,6 +27,9 @@ export const getModelGroupKey = (model: ModelEffortRecord) => {
 const identityOf = (model: ModelEffortRecord) =>
   `${model.modelId || ''} ${model.name || ''}`.toLowerCase();
 
+export const isGpt62Astra = (modelId: string | undefined): boolean =>
+  /(?:^|\/)gpt-6\.2-astra$/i.test(modelId ?? '');
+
 /**
  * A Gemini flash or flash-lite model, whose no-thinking floor Gemini names
  * `minimal`. Scoped to Gemini deliberately: `glm-4-flash` also contains "flash"
@@ -76,7 +79,7 @@ export const geminiFlashStartsAtLow = (modelId: string): boolean => {
  *    getThinkingEffortLabel.
  *  - Gemini Pro: `pro31Map` and `proMap` have no entry for 0, so a 0 would fall
  *    back to `'high'` — asking for none would silently still think. NOT supported.
- *  - OpenAI / GPT: `reasoningEffortMap[0]` is `'none'`. Supported.
+ *  - OpenAI / GPT: level 0 maps to `'none'`, except GPT 6.2 Astra starts at Low.
  *  - OpenAI-compatible (Zhipu/GLM, Kimi): `compatibleReasoningEffortMap[0]` is
  *    `'none'`. Supported.
  *  - Grok 4.6: `grokReasoningEffortMap` starts at 1 and defaults to `'high'`.
@@ -91,6 +94,7 @@ export const modelSupportsNoThinking = (model: ModelEffortRecord): boolean => {
   const provider = String(model.provider || '').toLowerCase();
   const identity = identityOf(model);
 
+  if (isGpt62Astra(model.modelId || model.id)) return false;
   // Gemini Pro cannot turn thinking off — check before the generic gemini rule.
   const isGoogle = provider.includes('google') || provider.includes('gemini') || identity.includes('gemini');
   if (isGoogle && identity.includes('pro')) return false;
@@ -124,6 +128,7 @@ export const modelSupportsNoThinking = (model: ModelEffortRecord): boolean => {
  * `'None'`, and honouring it would wrongly hide a real effort.
  */
 export const isNonThinkingEffort = (model: ModelEffortRecord): boolean => {
+  if (isGpt62Astra(model.modelId || model.id)) return false;
   if (model.thinkingLevel !== undefined && model.thinkingLevel !== null) {
     return Number(model.thinkingLevel) === 0;
   }
@@ -149,6 +154,7 @@ export const getThinkingEffortLabel = (model: ModelEffortRecord, shorten = false
   const level = Number(model.thinkingLevel || 0);
   const provider = String(model.provider || '').toLowerCase();
   const modelId = String(model.modelId || model.id || model.name || '').toLowerCase();
+  if (level === 0 && isGpt62Astra(modelId)) return 'Low';
   const customEffort = Array.isArray(model.reasoningEfforts)
     ? (model.reasoningEfforts as Array<{ level?: number; label?: string }>).find((effort) => Number(effort.level) === level)
     : undefined;

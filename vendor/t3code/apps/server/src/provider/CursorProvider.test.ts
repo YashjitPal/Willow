@@ -100,6 +100,7 @@ describe("buildInitialCursorProviderSnapshot", () => {
       expect(provider).toMatchObject({
         status: "warning",
         message: "Checking Cursor SDK availability...",
+        slashCommands: [{ name: "compact" }],
       });
     }),
   );
@@ -202,6 +203,7 @@ describe("checkCursorProviderStatus", () => {
           { slug: "claude-opus-4-8", isCustom: false },
           { slug: "internal/cursor-model", isCustom: true },
         ],
+        slashCommands: [{ name: "compact" }],
       });
     }),
   );

@@ -968,6 +968,12 @@ placement and the addresses. Captures are in
 
 ## The sidebar header and Search chats
 
+In Chat's expanded sidebar, New chat counts toward the five visible destinations.
+The next four available rows stay inline, and More contains the rest in order.
+Gemini's signed-in 390px and 800px drawer captures also show More. The desktop
+trigger opens on hover or focus and allows 150ms to cross into the menu. The
+collapsed rail continues to expose the individual destination icons.
+
 Gemini's sidebar header, its collapsed rail's search and its `SearchModalDialog`
 island, measured at 1536x826, 800x1280 and 390x844. Search is a floating panel over
 whatever is on show, not a page or a sidebar row.

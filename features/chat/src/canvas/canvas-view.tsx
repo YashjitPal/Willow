@@ -88,7 +88,7 @@ const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
  * a consent popup has been shown; when the browser blocks it the snackbar carries an
  * Open button instead, which is a gesture of its own.
  */
-export const exportCanvasToDocs = async (doc: CanvasDoc, content: string): Promise<void> => {
+export const exportCanvasToDocs = async (doc: Pick<CanvasDoc, 'title'>, content: string): Promise<void> => {
   try {
     const source = tokenSource('google');
     const token = (await source.get([DRIVE_FILE_SCOPE])) ?? (await source.request([DRIVE_FILE_SCOPE]));

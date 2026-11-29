@@ -210,11 +210,14 @@ export const GEMINI_MODELS: ProviderModelOption[] = [
 ];
 
 export const OPENAI_MODELS: ProviderModelOption[] = [
-  { id: 'gpt-6-sol', name: 'GPT 6 Sol', maxLevels: 3, hasNone: false },
-  { id: 'gpt-6-astra', name: 'GPT 6 Astra', maxLevels: 3, hasNone: false },
-  { id: 'gpt-6-luna', name: 'GPT 6 Luna', maxLevels: 3, hasNone: false },
+  { id: 'gpt-6.2-sol', name: 'GPT 6.2 Sol', maxLevels: 3, hasNone: false },
+  { id: 'gpt-6.2-astra', name: 'GPT 6.2 Astra', maxLevels: 3, hasNone: false },
   { id: 'gpt-image-2', name: 'GPT Image 2', maxLevels: 3, hasNone: false },
 ];
+
+// A previous release may have left a retired model selected in the Add Model menu.
+export const getOpenAIModelOption = (modelId: string | undefined) =>
+  OPENAI_MODELS.find((option) => option.id === modelId) ?? OPENAI_MODELS[0];
 
 export const ANTHROPIC_MODELS: ProviderModelOption[] = [
   { id: 'claude-opus-5', name: 'Claude Opus 5', maxLevels: 3, hasNone: false },
@@ -331,9 +334,8 @@ const MODEL_PRICES: Record<string, string> = {
   'gemini-3.5-transcribe-live': '$3.50/$21.00',
 
   // ── OpenAI ────────────────────────────────────────────────────────────────
-  'gpt-6-sol': '',
-  'gpt-6-astra': '',
-  'gpt-6-luna': '',
+  'gpt-6.2-sol': '',
+  'gpt-6.2-astra': '',
   // Text input against image output. Image *input*, for edits, is $8.00.
   'gpt-image-2': '$5.00/$30.00',
 

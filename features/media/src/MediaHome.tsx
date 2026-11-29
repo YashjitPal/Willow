@@ -292,7 +292,8 @@ export const HeroSection: React.FC<{
    * centre rather than being centred with the input as a group.
    */
   pinnedComposer?: boolean;
-}> = ({ onPromptSubmit, onProjectSelect, modelConfig, selectedModelId, setSelectedModelId, onAuthRequired, isAuthenticated, initialMode = 'ship', onStartLive, studioMode, isIncognito = false, isSidebarCollapsed = false, isSidebarAway = false, pinnedComposer = false }) => {
+  fromTask?: boolean;
+}> = ({ onPromptSubmit, onProjectSelect, modelConfig, selectedModelId, setSelectedModelId, onAuthRequired, isAuthenticated, initialMode = 'ship', onStartLive, studioMode, isIncognito = false, isSidebarCollapsed = false, isSidebarAway = false, pinnedComposer = false, fromTask = false }) => {
   const { userProfile, workspaceColor } = useAuth();
   const { isLight } = useThemeMode();
   const { deleteLocalFSProject, renameLocalFSProject, isLocalFolderConnected } = useLocalFS();
@@ -738,13 +739,14 @@ export const HeroSection: React.FC<{
    */
   const isGreetingReady = useGreetingReady(!!isAuthenticated);
   const glowClass =
-    initialMode === 'chat' && isGreetingReady
+    initialMode === 'chat' && isGreetingReady && !fromTask
       ? `willow-gemini-home-glow${isIncognito ? ' willow-gemini-home-glow-gray' : ''}`
       : '';
 
   return (
     <div
       className={`flex-1 flex flex-col items-center ${justifyClass} ${minHeightClass} w-full ${pxClass} relative ${pinnedComposer ? 'z-10 pointer-events-none' : 'z-30'} ${mtClass} ${glowClass}${studioMode === 'media' ? ' mh-root' : ''}`}
+      data-from-task={fromTask || undefined}
       style={{
         '--willow-home-glow-accent': glowAccent,
         '--willow-home-glow-mobile-accent': glowAccentMobile,

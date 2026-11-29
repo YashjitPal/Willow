@@ -98,9 +98,6 @@ export interface ChatTurnRecord {
   isThinking: boolean;
   thinkStartedAt: number;
   thinkSeconds: number;
-  /** True once provider connection is established or the first token/chunk arrived. */
-  isConnected?: boolean;
-  connectedAt?: number;
 
   // ── lifecycle ──────────────────────────────────────────────────────────────
   abort: AbortController;
